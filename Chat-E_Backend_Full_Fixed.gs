@@ -19,6 +19,62 @@ function withScriptLock(fn) {
   }
 }
 
+function dispatchChatRpc_(data) {
+  var allowed = {
+    addGroupMember: addGroupMember,
+    addUser: addUser,
+    checkCalls: checkCalls,
+    completePasswordReset: completePasswordReset,
+    createGroup: createGroup,
+    deleteMessage: deleteMessage,
+    editMessage: editMessage,
+    exportTranscript: exportTranscript,
+    forgotPassword: forgotPassword,
+    getAdminDashboard: getAdminDashboard,
+    getCallHistory: getCallHistory,
+    getConversation: getConversation,
+    getGroupConversation: getGroupConversation,
+    getGroupMembers: getGroupMembers,
+    getGroupsForUser: getGroupsForUser,
+    getRegisteredUsers: getRegisteredUsers,
+    getRtcConfig: getRtcConfig,
+    getStarredMessages: getStarredMessages,
+    getTyping: getTyping,
+    heartbeat: heartbeat,
+    loginUser: loginUser,
+    logoutUser: logoutUser,
+    markMessagesAsRead: markMessagesAsRead,
+    reactMessage: reactMessage,
+    registerUser: registerUser,
+    removeGroupMember: removeGroupMember,
+    reportUser: reportUser,
+    sendGroupMessage: sendGroupMessage,
+    sendMessage: sendMessage,
+    setTheme: setTheme,
+    setTyping: setTyping,
+    signalCall: signalCall,
+    toggleBlock: toggleBlock,
+    togglePin: togglePin,
+    togglePinMessage: togglePinMessage,
+    toggleStarMessage: toggleStarMessage,
+    updateProfile: updateProfile,
+    uploadChatFile: uploadChatFile,
+    uploadVoiceNote: uploadVoiceNote,
+    verifyLoginOtp: verifyLoginOtp,
+    votePoll: votePoll,
+  };
+  var functionName = String(data.functionName || "");
+  var fn = allowed[functionName];
+  if (typeof fn !== "function") {
+    return { status: "error", message: "Unsupported backend operation: " + functionName };
+  }
+  var args = Array.isArray(data.args) ? data.args : [];
+  if (args.length > 12) {
+    return { status: "error", message: "Too many arguments." };
+  }
+  return fn.apply(null, args);
+}
+
 function doPost(e) {
   try {
     if (!e || !e.postData || !e.postData.contents) {
@@ -27,6 +83,7 @@ function doPost(e) {
 
     var data = JSON.parse(e.postData.contents);
     var action = data.action;
+    if (action === "chatRpc") return jsonResponse(dispatchChatRpc_(data));
 
     if (action === "register") return jsonResponse(registerUser(data));
     if (action === "getGoogleSignInConfig") return jsonResponse(getGoogleSignInConfig());
