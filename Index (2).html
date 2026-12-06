@@ -1,0 +1,2267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <base target="_top">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+    <title>Chat-E</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        *, *::before, *::after { box-sizing: border-box; }
+        :root {
+            --theme-primary: #059669;
+            --theme-hover: #047857;
+            --theme-accent: #34d399;
+            --theme-badge: #10b981;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100dvh;
+            overflow: hidden;
+        }
+        .theme-bg { background-color: var(--theme-primary); }
+        .theme-bg:hover { background-color: var(--theme-hover); }
+        .theme-text { color: var(--theme-accent); }
+        .theme-badge { background-color: var(--theme-badge); }
+        .theme-border:focus { border-color: var(--theme-badge); }
+        body.light-mode { background:#f3f4f6!important; color:#111827!important; }
+        body.light-mode .bg-gray-900 { background:#f9fafb!important; color:#111827!important; }
+        body.light-mode .bg-gray-800 { background:#ffffff!important; color:#111827!important; }
+        body.light-mode .bg-gray-950 { background:#e5e7eb!important; color:#111827!important; }
+        body.light-mode .text-gray-100, body.light-mode .text-gray-200 { color:#111827!important; }
+        body.light-mode .text-gray-300, body.light-mode .text-gray-400 { color:#4b5563!important; }
+        body.light-mode .border-gray-700 { border-color:#d1d5db!important; }
+        body.light-mode input, body.light-mode select, body.light-mode textarea { background:#ffffff!important; color:#111827!important; border-color:#d1d5db!important; }
+
+        #chatMessages {
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+        }
+        .wp-default { background-image: none; }
+        .wp-midnight { background-image: radial-gradient(circle at 20% 20%, #1e293b 0%, #0f172a 60%, #020617 100%); }
+        .wp-emerald-glow { background-image: radial-gradient(circle at 80% 10%, rgba(16,185,129,0.22) 0%, rgba(17,24,39,0.95) 65%); }
+        .wp-aurora { background-image: linear-gradient(135deg, rgba(16,185,129,0.18) 0%, rgba(59,130,246,0.18) 50%, rgba(139,92,246,0.22) 100%); }
+        .wp-dots {
+            background-image: radial-gradient(rgba(255,255,255,0.08) 1px, transparent 1px);
+            background-size: 18px 18px;
+        }
+
+        /* Chat-E sign-in experience - lightweight, GPU-safe & fits viewport */
+        #loginScreen {
+            position: relative;
+            width: 100%;
+            height: 100dvh;
+            overflow-y: auto;
+            overflow-x: hidden;
+            padding: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background:
+              radial-gradient(ellipse at 12% 18%, var(--auth-glow-one, rgba(16,185,129,.22)), transparent 36%),
+              radial-gradient(ellipse at 88% 82%, var(--auth-glow-two, rgba(59,130,246,.20)), transparent 38%),
+              linear-gradient(135deg,#061321 0%,#0b1728 48%,#111827 100%);
+        }
+        .auth-shell {
+            width: 100%;
+            max-width: 960px;
+            max-height: calc(100dvh - 32px);
+            display: grid;
+            grid-template-columns: 1.05fr 0.95fr;
+            align-items: stretch;
+            position: relative;
+            z-index: 1;
+            border: 1px solid rgba(148,163,184,.18);
+            border-radius: 24px;
+            overflow: hidden;
+            background: rgba(15,23,42,.82);
+            box-shadow: 0 18px 48px rgba(0,0,0,.38);
+        }
+        .auth-showcase {
+            position: relative;
+            padding: 36px 36px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            overflow: hidden;
+            background: linear-gradient(145deg,rgba(5,150,105,.22),rgba(15,23,42,.12) 52%,rgba(37,99,235,.18));
+        }
+        .auth-showcase::before {
+            content: "";
+            position: absolute;
+            width: 340px;
+            height: 340px;
+            border-radius: 50%;
+            right: -160px;
+            bottom: -140px;
+            border: 1px solid rgba(167,243,208,.18);
+            pointer-events: none;
+        }
+        .auth-brand-lockup { display: flex; align-items: center; gap: 12px; position: relative; z-index: 1; }
+        .auth-brand-mark {
+            width: 48px;
+            height: 48px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 1px;
+            border-radius: 15px;
+            background: linear-gradient(135deg,#10b981 0%,#0ea5e9 58%,#6366f1 100%);
+            box-shadow: 0 10px 24px rgba(16,185,129,.25), inset 0 1px 0 rgba(255,255,255,.28);
+            font-size: 18px;
+            font-weight: 900;
+            letter-spacing: -1px;
+            color: #fff;
+            transform: rotate(-3deg);
+            flex-shrink: 0;
+        }
+        .auth-brand-mark span { font-size: 12px; opacity: .85; margin: 0 1px; }
+        .auth-brand-name strong { display: block; color: #f8fafc; font-size: 20px; font-weight: 800; letter-spacing: -.04em; }
+        .auth-brand-name small { display: block; color: #a7f3d0; font-size: 10px; letter-spacing: .09em; text-transform: uppercase; margin-top: 2px; }
+        .auth-showcase h2 { font-size: clamp(1.75rem, 3vw, 2.65rem); line-height: 1.08; font-weight: 800; letter-spacing: -.04em; color: #f8fafc; max-width: 390px; margin-top: 22px; }
+        .auth-showcase h2 span { background: linear-gradient(90deg,#6ee7b7,#7dd3fc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .auth-showcase-copy { color: #b7c7d8; line-height: 1.6; font-size: 13px; max-width: 370px; margin-top: 14px; }
+        .auth-feature-list { display: grid; gap: 10px; margin-top: 22px; color: #dbeafe; font-size: 12.5px; }
+        .auth-feature { display: flex; align-items: center; gap: 10px; }
+        .auth-feature-icon { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.10); flex-shrink: 0; }
+        .auth-showcase-foot { color: #8da2b8; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; margin-top: 20px; }
+
+        .auth-panel {
+            padding: 32px 34px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(2,6,23,.48);
+            overflow-y: auto;
+        }
+        .auth-panel-inner { width: 100%; max-width: 360px; }
+        .auth-mobile-brand { display: none; }
+        .auth-heading { font-size: 24px; font-weight: 800; letter-spacing: -.03em; color: #f8fafc; margin: 0 0 4px; text-align: left; }
+        .auth-subheading { font-size: 12.5px; color: #94a3b8; margin: 0 0 18px; text-align: left; }
+        #loginScreen input:not([type=file]):not([type=color]) {
+            width: 100%;
+            background: rgba(2,6,23,.72);
+            border: 1px solid rgba(148,163,184,.26);
+            border-radius: 12px;
+            padding: 11px 14px;
+            color: #f8fafc;
+            font-size: 13px;
+            transition: border-color .15s, box-shadow .15s, background .15s;
+        }
+        #loginScreen input:not([type=file]):not([type=color]):focus {
+            border-color: #34d399;
+            box-shadow: 0 0 0 3px rgba(16,185,129,.15);
+            background: rgba(2,6,23,.9);
+            outline: none;
+        }
+        #loginScreen input::placeholder { color: #718096; }
+        #loginScreen #authBtn {
+            border-radius: 12px;
+            padding: 11px 16px;
+            font-size: 13.5px;
+            letter-spacing: .01em;
+            box-shadow: 0 8px 20px rgba(5,150,105,.24);
+            transition: opacity .15s, background-color .15s;
+        }
+        #loginScreen #authBtn:disabled { opacity: 0.65; cursor: not-allowed; }
+        #loginScreen #authToggleBtn, #loginScreen #forgotToggleBtn { text-decoration: none; color: #a7f3d0; }
+        #loginScreen #authToggleBtn:hover, #loginScreen #forgotToggleBtn:hover { color: #fff; text-decoration: underline; }
+        .auth-theme-label { font-size: 10px; color: #8293a8; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 8px; }
+        .auth-theme-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            padding: 2px 0 6px;
+        }
+        .auth-theme-dot { width: 20px; height: 20px; border: 2px solid rgba(255,255,255,.28); cursor: pointer; transition: transform .15s; }
+        .auth-theme-dot:hover { transform: scale(1.15); }
+        .auth-custom-colour { width: 24px; height: 24px; border: 2px solid rgba(255,255,255,.65); border-radius: 50%; padding: 0; background: transparent; cursor: pointer; }
+        .auth-custom-colour::-webkit-color-swatch-wrapper { padding: 0; }
+        .auth-custom-colour::-webkit-color-swatch { border: 0; border-radius: 50%; }
+
+        @media (max-width: 820px) {
+            #loginScreen { padding: 12px; align-items: flex-start; }
+            .auth-shell { grid-template-columns: 1fr; max-width: 440px; max-height: none; margin: auto; border-radius: 20px; }
+            .auth-showcase { display: none; }
+            .auth-panel { padding: 26px 22px; background: rgba(2,6,23,.4); }
+            .auth-mobile-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; width: 100%; }
+            .auth-mobile-brand .auth-brand-mark { width: 42px; height: 42px; border-radius: 13px; font-size: 16px; }
+            .auth-mobile-brand strong { display: block; color: #f8fafc; font-size: 18px; letter-spacing: -.03em; font-weight: 800; }
+            .auth-mobile-brand small { display: block; color: #a7f3d0; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; margin-top: 2px; }
+        }
+    </style>
+    <script>
+        const themes = {
+            emerald: { primary: "#059669", hover: "#047857", accent: "#34d399", badge: "#10b981" },
+            blue:    { primary: "#2563eb", hover: "#1d4ed8", accent: "#60a5fa", badge: "#3b82f6" },
+            purple:  { primary: "#7c3aed", hover: "#6d28d9", accent: "#a78bfa", badge: "#8b5cf6" },
+            amber:   { primary: "#d97706", hover: "#b45309", accent: "#fbbf24", badge: "#f59e0b" },
+            crimson: { primary: "#e11d48", hover: "#be123c", accent: "#fb7185", badge: "#f43f5e" },
+            teal:    { primary: "#0d9488", hover: "#0f766e", accent: "#5eead4", badge: "#14b8a6" },
+            cyan:    { primary: "#0891b2", hover: "#0e7490", accent: "#67e8f9", badge: "#06b6d4" },
+            pink:    { primary: "#db2777", hover: "#be185d", accent: "#f9a8d4", badge: "#ec4899" },
+            orange:  { primary: "#ea580c", hover: "#c2410c", accent: "#fdba74", badge: "#f97316" },
+            indigo:  { primary: "#4f46e5", hover: "#4338ca", accent: "#a5b4fc", badge: "#6366f1" },
+            lime:    { primary: "#65a30d", hover: "#4d7c0f", accent: "#bef264", badge: "#84cc16" }
+        };
+
+        let currentTheme = "emerald";
+        let uploadedAvatarBase64 = "";
+        let sessionToken = "";
+
+        function runServer(fnName, ...args) {
+            return new Promise((resolve, reject) => {
+                if (!window.google || !google.script || !google.script.run) {
+                    reject(new Error("Google Apps Script connection is unavailable. Open the deployed web-app URL (ending in \/exec)."));
+                    return;
+                }
+
+                let settled = false;
+                const timer = setTimeout(() => {
+                    if (!settled) {
+                        settled = true;
+                        reject(new Error("Request timed out. Please check your connection and try again."));
+                    }
+                }, 25000);
+
+                const runner = google.script.run
+                    .withSuccessHandler(res => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(timer);
+                        resolve(res);
+                    })
+                    .withFailureHandler(error => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(timer);
+                        const message = error && error.message ? error.message : String(error || "Unknown Apps Script error");
+                        reject(new Error(message));
+                    });
+
+                try {
+                    if (typeof runner[fnName] === "function") {
+                        runner[fnName](...args);
+                    } else {
+                        clearTimeout(timer);
+                        reject(new Error("No client connection is configured for backend function: " + fnName));
+                    }
+                } catch (error) {
+                    clearTimeout(timer);
+                    reject(error);
+                }
+            });
+        }
+
+        function applyTheme(themeNameOrHex) {
+            let t = themes[themeNameOrHex];
+            if (!t) {
+                const hex = String(themeNameOrHex || "").trim();
+                if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+                t = { primary: hex, hover: hex, accent: hex, badge: hex };
+            }
+            currentTheme = themeNameOrHex;
+            document.documentElement.style.setProperty("--theme-primary", t.primary);
+            document.documentElement.style.setProperty("--theme-hover", t.hover);
+            document.documentElement.style.setProperty("--theme-accent", t.accent);
+            document.documentElement.style.setProperty("--theme-badge", t.badge);
+            document.documentElement.style.setProperty("--auth-glow-one", t.primary + "44");
+            document.documentElement.style.setProperty("--auth-glow-two", t.accent + "33");
+            document.querySelectorAll(".auth-brand-mark").forEach(mark => {
+                mark.style.background = ("linear-gradient(135deg, " + (t.primary) + ", " + (t.accent) + ")");
+                mark.style.boxShadow = ("0 10px 24px " + (t.primary) + "44, inset 0 1px 0 rgba(255,255,255,.28)");
+            });
+            try { localStorage.setItem("chat_e_theme", themeNameOrHex); } catch (e) {}
+            if (typeof currentUser !== "undefined" && currentUser && sessionToken) {
+                runServer("setTheme", { sessionToken, theme: themeNameOrHex }).catch(() => {});
+            }
+        }
+
+        function applyCustomTheme(input) {
+            if (input && input.value) applyTheme(input.value.toLowerCase());
+        }
+    </script>
+</head>
+<body class="bg-gray-900 text-gray-100 h-screen flex flex-col">
+
+    <!-- LOGIN / SIGN-UP SCREEN (Shows Log In first) -->
+    <div id="loginScreen">
+        <div class="auth-shell">
+            <section class="auth-showcase" aria-label="Chat-E introduction">
+                <div>
+                    <div class="auth-brand-lockup">
+                        <div class="auth-brand-mark" aria-hidden="true">C<span>–</span>E</div>
+                        <div class="auth-brand-name">
+                            <strong>Chat-E</strong>
+                            <small>Connect. Communicate. Share.</small>
+                        </div>
+                    </div>
+                    <h2>Good conversations.<br><span>Closer connections.</span></h2>
+                    <p class="auth-showcase-copy">Welcome to Chat-E — your space to chat, share moments, and stay connected with the people who matter.</p>
+                    <div class="auth-feature-list">
+                        <div class="auth-feature"><span class="auth-feature-icon">💬</span><span>Instant direct & group messaging</span></div>
+                        <div class="auth-feature"><span class="auth-feature-icon">📷</span><span>Share photos, voice notes & files</span></div>
+                        <div class="auth-feature"><span class="auth-feature-icon">🔒</span><span>Encrypted peer-to-peer audio & video calls</span></div>
+                    </div>
+                </div>
+                <div class="auth-showcase-foot">Connect • Share • Belong</div>
+            </section>
+
+            <section class="auth-panel">
+                <div class="auth-panel-inner">
+                    <div class="auth-mobile-brand">
+                        <div class="auth-brand-mark" aria-hidden="true">C<span>–</span>E</div>
+                        <div><strong>Chat-E</strong><small>Connect. Communicate. Share.</small></div>
+                    </div>
+
+                    <div class="w-full flex justify-start mb-2">
+                        <button type="button" id="authBackBtn" onclick="switchAuthMode('login')" class="hidden text-xs text-gray-300 hover:text-white hover:bg-gray-700 rounded-lg px-2.5 py-1.5 transition">← Back to Log In</button>
+                    </div>
+
+                    <h1 id="authHeading" class="auth-heading">Log In</h1>
+                    <p id="authSubtitle" class="auth-subheading">Sign in to continue to Chat-E</p>
+
+                    <div id="loginError" class="hidden w-full bg-rose-900/60 border border-rose-700 text-rose-200 text-xs p-2.5 rounded-xl mb-3"></div>
+                    <div id="loginSuccess" class="hidden w-full bg-emerald-900/60 border border-emerald-700 text-emerald-200 text-xs p-2.5 rounded-xl mb-3"></div>
+
+                    <form id="authForm" onsubmit="event.preventDefault(); handleAuth();" class="w-full">
+                        <input type="email" id="emailInput" autocomplete="username" placeholder="Email address" class="w-full mb-2.5 focus:outline-none">
+                        <div id="passwordWrapper" class="relative w-full mb-2.5">
+                            <input type="password" id="passwordInput" autocomplete="current-password" placeholder="Password" class="w-full pr-11 focus:outline-none">
+                            <button type="button" onclick="togglePasswordVisibility('passwordInput', this)" title="Show/Hide Password" class="absolute inset-y-0 right-0 px-3.5 flex items-center text-gray-400 hover:text-white text-sm">👁️</button>
+                        </div>
+
+                        <div id="registerFields" class="hidden w-full mb-2.5 space-y-2.5">
+                            <input type="text" id="nameInput" placeholder="Display name" class="w-full focus:outline-none">
+                            <div class="text-left">
+                                <label class="text-[10px] text-gray-400 block mb-1">Profile picture (optional)</label>
+                                <input type="file" id="avatarFileInput" accept="image/*" onchange="handleImageUpload(event)" class="w-full bg-gray-900 text-xs border border-gray-700 rounded-xl px-2.5 py-1.5 text-gray-400 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer">
+                            </div>
+                            <div id="avatarPreviewContainer" class="hidden flex items-center gap-2">
+                                <img id="avatarPreviewImg" class="w-9 h-9 rounded-full object-cover border-2 border-emerald-500">
+                                <span class="text-xs text-emerald-400">Image ready!</span>
+                            </div>
+                            <input type="text" id="bioInput" placeholder="A little about you (optional)" class="w-full focus:outline-none">
+                        </div>
+
+                        <div id="forgotFields" class="hidden w-full mb-2.5">
+                            <div class="relative w-full">
+                                <input type="password" id="newPasswordInput" placeholder="New password (minimum 8 characters)" class="w-full pr-11 focus:outline-none">
+                                <button type="button" onclick="togglePasswordVisibility('newPasswordInput', this)" title="Show/Hide Password" class="absolute inset-y-0 right-0 px-3.5 flex items-center text-gray-400 hover:text-white text-sm">👁️</button>
+                            </div>
+                        </div>
+
+                        <div class="auth-theme-label text-center mt-1">Accent colour</div>
+                        <div class="auth-theme-row mb-3" aria-label="Choose an accent colour">
+                            <button type="button" title="Emerald" onclick="applyTheme('emerald')" class="auth-theme-dot rounded-full" style="background:#059669"></button>
+                            <button type="button" title="Blue" onclick="applyTheme('blue')" class="auth-theme-dot rounded-full" style="background:#2563eb"></button>
+                            <button type="button" title="Purple" onclick="applyTheme('purple')" class="auth-theme-dot rounded-full" style="background:#7c3aed"></button>
+                            <button type="button" title="Amber" onclick="applyTheme('amber')" class="auth-theme-dot rounded-full" style="background:#d97706"></button>
+                            <button type="button" title="Crimson" onclick="applyTheme('crimson')" class="auth-theme-dot rounded-full" style="background:#e11d48"></button>
+                            <button type="button" title="Teal" onclick="applyTheme('teal')" class="auth-theme-dot rounded-full" style="background:#0d9488"></button>
+                            <button type="button" title="Cyan" onclick="applyTheme('cyan')" class="auth-theme-dot rounded-full" style="background:#0891b2"></button>
+                            <button type="button" title="Pink" onclick="applyTheme('pink')" class="auth-theme-dot rounded-full" style="background:#db2777"></button>
+                            <button type="button" title="Orange" onclick="applyTheme('orange')" class="auth-theme-dot rounded-full" style="background:#ea580c"></button>
+                            <button type="button" title="Indigo" onclick="applyTheme('indigo')" class="auth-theme-dot rounded-full" style="background:#4f46e5"></button>
+                            <button type="button" title="Lime" onclick="applyTheme('lime')" class="auth-theme-dot rounded-full" style="background:#65a30d"></button>
+                            <input type="color" class="auth-custom-colour" value="#14b8a6" title="Custom colour" onchange="applyCustomTheme(this)">
+                        </div>
+
+                        <button type="submit" id="authBtn" class="w-full theme-bg text-white font-semibold transition mb-2">Log In</button>
+                    </form>
+
+                    <div class="flex justify-between items-center w-full text-xs gap-2 mt-2">
+                        <button type="button" onclick="switchAuthMode('register')" id="authToggleBtn">Don't have an account? Sign Up</button>
+                        <button type="button" onclick="switchAuthMode('forgot')" id="forgotToggleBtn">Forgot Password?</button>
+                    </div>
+                    <p class="text-center text-[10px] text-slate-500 mt-3">By continuing, you agree to use Chat-E respectfully.</p>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <!-- MAIN CHAT INTERFACE -->
+    <div id="appScreen" class="hidden flex h-full w-full min-h-0 overflow-hidden" style="display:none">
+        
+        <!-- SIDEBAR -->
+        <div id="sidebarPane" class="w-full md:w-80 lg:w-96 flex-shrink-0 bg-gray-800 border-r border-gray-700 flex flex-col min-h-0">
+            <div class="p-3 border-b border-gray-700 flex flex-col gap-2.5 flex-shrink-0">
+                <div class="flex items-center justify-between gap-1.5">
+                    <span class="font-extrabold text-base tracking-wider theme-text">CHAT-E</span>
+                    <div class="flex gap-1 flex-wrap justify-end">
+                        <button onclick="openAddUserModal()" class="text-xs theme-bg text-white font-bold px-2 py-1 rounded shadow">+ User</button>
+                        <button onclick="openCreateGroupModal()" class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded">👥 Group</button>
+                        <button onclick="openStarredModal()" class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" title="Starred Messages">⭐</button>
+                        <button onclick="toggleSoundEffects()" id="soundToggleBtn" class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" title="Toggle Sounds">🔊</button>
+                        <button onclick="toggleAppearance()" class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" id="appearanceBtn">☀️</button>
+                        <button onclick="enableNotifications()" class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" id="notificationBtn">🔔</button>
+                    </div>
+                </div>
+                <div class="flex justify-between items-center pt-1.5 border-t border-gray-700/50 gap-2">
+                    <div class="flex items-center gap-2.5 cursor-pointer min-w-0" onclick="openProfileModal()" title="Click to edit profile & photo">
+                        <div id="currentUserAvatarContainer"></div>
+                        <div class="min-w-0">
+                            <h3 id="currentUserDisplay" class="font-bold text-sm theme-text truncate"></h3>
+                            <p id="currentUserBio" class="text-[10px] text-gray-400 italic truncate"></p>
+                        </div>
+                    </div>
+                    <div class="flex gap-2 flex-shrink-0">
+                        <button onclick="openProfileModal()" class="text-xs text-gray-400 hover:text-white transition">Profile</button>
+                        <button onclick="showCallHistory()" class="text-xs text-gray-400 hover:text-white transition">Calls</button>
+                        <button onclick="showAdminDashboard()" id="adminBtn" class="hidden text-xs text-amber-300">Admin</button>
+                        <button onclick="loadUsers()" class="text-xs text-gray-400 hover:text-white transition">Sync</button>
+                        <button onclick="logout()" class="text-xs text-rose-400 hover:text-rose-300 transition">Logout</button>
+                    </div>
+                </div>
+            </div>
+            <div class="p-2.5 border-b border-gray-700 flex-shrink-0">
+                <input type="text" id="contactSearch" placeholder="Search contacts & groups..." oninput="filterContacts()" class="w-full bg-gray-900 text-xs border border-gray-700 rounded-lg px-3 py-2 focus:outline-none theme-border">
+            </div>
+            <div id="userList" class="overflow-y-auto flex-1 min-h-0 divide-y divide-gray-700/50"></div>
+        </div>
+
+        <!-- CHAT PANE -->
+        <div id="chatPane" class="hidden md:flex flex-1 flex-col bg-gray-900 min-w-0 min-h-0">
+            <div id="chatHeader" class="p-3 bg-gray-800 border-b border-gray-700 flex justify-between items-center hidden gap-2 flex-wrap flex-shrink-0">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <button onclick="showMobileSidebar()" class="md:hidden text-xs bg-gray-700 hover:bg-gray-600 px-2.5 py-1.5 rounded-lg">←</button>
+                    <div id="activeChatAvatarContainer"></div>
+                    <div class="min-w-0">
+                        <h3 id="activeChatName" class="font-bold text-sm md:text-base truncate"></h3>
+                        <p id="activeChatBio" class="text-xs text-gray-400 truncate"></p>
+                        <p id="typingIndicator" class="text-xs theme-text italic hidden">typing...</p>
+                    </div>
+                </div>
+                <div class="flex gap-1.5 items-center flex-wrap">
+                    <button id="audioCallBtn" onclick="startCall('audio')" class="text-xs bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1.5 rounded-lg text-white font-semibold">📞 Audio</button>
+                    <button id="videoCallBtn" onclick="startCall('video')" class="text-xs theme-bg px-2.5 py-1.5 rounded-lg text-white font-semibold">📹 Video</button>
+                    <details class="relative">
+                        <summary class="list-none cursor-pointer text-xs bg-gray-700 hover:bg-gray-600 px-2.5 py-1.5 rounded-lg select-none">⚙️ Settings ▾</summary>
+                        <div class="absolute right-0 top-full mt-2 w-52 bg-gray-800 border border-gray-700 rounded-xl shadow-2xl p-2 z-40 flex flex-col gap-1">
+                            <button id="groupMembersBtn" onclick="openGroupMembersModal()" class="hidden text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">👥 Group members</button>
+                            <button onclick="openWallpaperModal()" class="text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">🎨 Chat wallpaper</button>
+                            <button id="pinBtn" onclick="togglePinChat()" class="text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">📌 Pin chat</button>
+                            <button onclick="openGalleryDrawer()" class="text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">🖼️ Shared media & files</button>
+                            <button onclick="exportTranscript()" class="text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">📥 Export chat</button>
+                            <button id="reportBtn" onclick="openReportModal()" class="text-left text-xs text-amber-300 hover:bg-gray-700 px-3 py-2 rounded-lg">⚑ Report contact</button>
+                            <button id="blockBtn" onclick="toggleBlockChat()" class="text-left text-xs text-rose-300 hover:bg-gray-700 px-3 py-2 rounded-lg">🚫 Block contact</button>
+                        </div>
+                    </details>
+                </div>
+            </div>
+
+            <div id="msgSearchContainer" class="px-3 py-1.5 bg-gray-800/50 border-b border-gray-700 hidden flex gap-2 flex-shrink-0">
+                <input type="text" id="msgSearchInput" placeholder="Search messages in chat..." oninput="filterMessages()" class="w-full bg-gray-900 text-xs border border-gray-700 rounded-lg px-3 py-1.5 focus:outline-none theme-border">
+            </div>
+
+            <div id="pinnedMessageBanner" class="hidden px-3 py-1.5 bg-emerald-950/70 border-b border-emerald-700/60 flex items-center justify-between text-xs flex-shrink-0">
+                <span id="pinnedMessageText" class="truncate text-emerald-200"></span>
+                <button onclick="unpinBannerMessage()" class="text-emerald-400 hover:text-white ml-2 flex-shrink-0">Unpin</button>
+            </div>
+
+            <div id="chatMessages" class="flex-1 min-h-0 p-4 overflow-y-auto space-y-3 flex flex-col wp-default">
+                <div class="m-auto text-gray-500 text-sm text-center px-4">Select a contact or click <b>+ User</b> to add <span class="text-emerald-400">aria@echat.ai</span> to chat with AI</div>
+            </div>
+
+            <div id="chatInputArea" class="p-2.5 bg-gray-800 border-t border-gray-700 hidden flex flex-col gap-1.5 flex-shrink-0">
+                <div id="replyBanner" class="hidden flex items-center justify-between bg-gray-900 px-3 py-1 rounded-lg border-l-4 border-emerald-500 text-xs">
+                    <span id="replyBannerText" class="text-gray-300 truncate"></span>
+                    <button type="button" onclick="cancelReply()" class="text-gray-400 hover:text-white ml-2">✕</button>
+                </div>
+                <div class="relative flex items-center gap-2">
+                    <button type="button" onclick="toggleEmojiPicker()" class="bg-gray-700 hover:bg-gray-600 px-2.5 py-1 rounded-lg text-xs" aria-label="Open emoji picker">😊 Emoji</button>
+                    <div id="emojiPicker" class="hidden absolute bottom-full left-0 mb-2 w-72 max-h-52 overflow-y-auto bg-gray-800 border border-gray-700 rounded-xl shadow-2xl p-2.5 z-30">
+                        <div class="text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Frequently used</div>
+                        <div id="emojiGrid" class="grid grid-cols-8 gap-1"></div>
+                    </div>
+                    <span class="text-[10px] text-gray-500 truncate">Insert an emoji</span>
+                </div>
+                <div class="flex gap-1.5 items-center">
+                    <input type="file" id="chatFileInput" class="hidden" onchange="uploadAndSendFile(event)" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip">
+                    <button type="button" onclick="document.getElementById('chatFileInput').click()" class="bg-gray-700 hover:bg-gray-600 px-2.5 py-2 rounded-lg text-sm flex-shrink-0" title="Attach file">📎</button>
+                    <button type="button" id="pollOpenBtn" onclick="openPollModal()" class="bg-gray-700 hover:bg-gray-600 px-2.5 py-2 rounded-lg text-sm flex-shrink-0" title="Create poll">📊</button>
+                    <select id="messageExpiry" class="bg-gray-900 text-xs border border-gray-700 rounded-lg px-2 py-2 flex-shrink-0" title="Disappearing message timer">
+                        <option value="">Keep</option>
+                        <option value="86400000">24h</option>
+                        <option value="604800000">7d</option>
+                        <option value="2592000000">30d</option>
+                    </select>
+                    <input type="text" id="messageInput" placeholder="Type a message..." class="flex-1 min-w-0 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none theme-border" onkeypress="handleKeyPress(event)" oninput="sendTypingSignal()">
+                    <button type="button" onclick="toggleVoiceRecording()" id="voiceRecordBtn" class="bg-gray-700 hover:bg-gray-600 px-2.5 py-2 rounded-lg text-sm flex-shrink-0" title="Record voice note">🎙️</button>
+                    <button type="button" onclick="sendMessage()" class="theme-bg px-4 py-2 rounded-lg font-semibold text-sm transition text-white flex-shrink-0" id="sendBtn">Send</button>
+                </div>
+                <div id="voiceNoteStatus" class="hidden text-xs text-emerald-400 px-1" aria-live="polite"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- CALL SCREEN MODAL -->
+    <div id="callModal" class="hidden fixed inset-0 bg-black/90 flex flex-col items-center justify-center z-50 p-4">
+        <div class="relative w-full max-w-4xl h-[75vh] bg-gray-950 rounded-2xl overflow-hidden border border-gray-700 flex flex-col items-center justify-center shadow-2xl">
+            <div class="absolute top-4 left-4 bg-black/60 px-3 py-1 rounded-full text-xs text-emerald-400 font-mono">WebRTC Peer-to-Peer Call</div>
+            <div class="flex-1 w-full flex items-center justify-center gap-4 p-4 relative min-h-0">
+                <video id="remoteVideo" autoplay playsinline class="w-full h-full object-cover rounded-xl bg-gray-900"></video>
+                <video id="localVideo" autoplay muted playsinline class="absolute bottom-6 right-6 w-32 md:w-40 h-24 md:h-28 object-cover rounded-lg border-2 border-emerald-500 shadow-lg bg-gray-800"></video>
+                <audio id="remoteAudio" autoplay></audio>
+            </div>
+            <div id="callStatusText" class="py-2 text-sm text-gray-300 font-semibold">Connecting secure stream...</div>
+            <div class="p-4 bg-gray-900 w-full flex justify-center gap-2 md:gap-4 flex-wrap">
+                <button onclick="toggleMute()" id="muteBtn" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-full text-xs md:text-sm font-bold">🎤 Mute</button>
+                <button onclick="toggleVideo()" id="videoToggleBtn" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-full text-xs md:text-sm font-bold">📹 Cam Off</button>
+                <button onclick="switchCamera()" id="switchCameraBtn" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-full text-xs md:text-sm font-bold">🔄 Camera</button>
+                <button onclick="toggleSpeaker()" id="speakerBtn" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-full text-xs md:text-sm font-bold">🔊 Speaker</button>
+                <button onclick="endCall()" class="bg-rose-600 hover:bg-rose-700 px-6 py-2 rounded-full text-xs md:text-sm font-bold text-white">📞 End Call</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- INCOMING CALL RING MODAL -->
+    <div id="incomingCallModal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center z-50 px-4">
+        <div class="bg-gray-800 p-6 rounded-2xl border border-gray-700 text-center w-full max-w-xs shadow-2xl">
+            <h3 id="incomingCallerText" class="font-bold text-lg mb-2 text-emerald-400">Incoming Call...</h3>
+            <p class="text-xs text-gray-400 mb-6">Peer-to-peer call request</p>
+            <div class="flex justify-center gap-4">
+                <button onclick="rejectIncomingCall()" class="bg-rose-600 hover:bg-rose-700 text-white px-5 py-2 rounded-xl text-sm font-bold">Decline</button>
+                <button onclick="acceptIncomingCall()" class="theme-bg text-white px-5 py-2 rounded-xl text-sm font-bold">Accept</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- OTP VERIFICATION MODAL -->
+    <div id="otpModal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center z-50 px-4">
+        <div class="bg-gray-800 p-6 rounded-xl w-full max-w-xs border border-gray-700 text-center">
+            <h3 id="otpModalTitle" class="font-bold mb-2 text-emerald-400">Verify Your Email</h3>
+            <p id="otpModalDesc" class="text-xs text-gray-400 mb-4">Enter the 6-digit code sent to your email.</p>
+            <input type="text" id="otpCodeInput" maxlength="6" placeholder="123456" class="w-full text-center tracking-widest text-lg bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 mb-4 focus:outline-none theme-border">
+            <div class="flex justify-end gap-2">
+                <button onclick="closeOtpModal(false)" class="px-4 py-1.5 bg-gray-700 rounded-lg text-sm">Cancel</button>
+                <button onclick="closeOtpModal(true)" class="px-4 py-1.5 theme-bg rounded-lg text-sm font-semibold text-white">Verify</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ADD USER MODAL -->
+    <div id="addUserModal" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-40 px-4">
+        <div class="bg-gray-800 p-6 rounded-xl w-full max-w-sm border border-gray-700">
+            <h3 class="font-bold mb-4 text-emerald-400">Add New Contact</h3>
+            <input type="email" id="newContactEmail" placeholder="friend@domain.com (or aria@echat.ai)" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 mb-3 text-sm focus:outline-none">
+            <input type="text" id="newContactName" placeholder="Nickname (optional)" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 mb-4 text-sm focus:outline-none">
+            <div class="flex justify-end gap-2">
+                <button onclick="closeAddUserModal()" class="px-4 py-1.5 bg-gray-700 rounded-lg text-sm">Cancel</button>
+                <button onclick="submitAddUser()" class="px-4 py-1.5 theme-bg rounded-lg text-sm font-semibold text-white">Add Contact</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CREATE GROUP MODAL -->
+    <div id="createGroupModal" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-40 px-4">
+        <div class="bg-gray-800 p-6 rounded-xl w-full max-w-sm border border-gray-700">
+            <h3 class="font-bold mb-4 text-emerald-400">Create Group Chat</h3>
+            <input type="text" id="groupNameInput" placeholder="Group Name" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 mb-3 text-sm focus:outline-none">
+            <input type="text" id="groupDescInput" placeholder="Description (optional)" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 mb-3 text-sm focus:outline-none">
+            <textarea id="groupMembersInput" rows="3" placeholder="Member emails separated by commas..." class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 mb-4 text-xs focus:outline-none"></textarea>
+            <div class="flex justify-end gap-2">
+                <button onclick="closeCreateGroupModal()" class="px-4 py-1.5 bg-gray-700 rounded-lg text-sm">Cancel</button>
+                <button onclick="submitCreateGroup()" class="px-4 py-1.5 theme-bg rounded-lg text-sm font-semibold text-white">Create</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- WALLPAPER PICKER MODAL -->
+    <div id="wallpaperModal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center z-50 px-4">
+        <div class="bg-gray-800 p-6 rounded-xl w-full max-w-sm border border-gray-700">
+            <h3 class="font-bold mb-2 text-emerald-400">Chat Wallpaper</h3>
+            <p class="text-xs text-gray-400 mb-4">Choose a background style or upload your own photo.</p>
+            <div class="grid grid-cols-3 gap-2 mb-4 text-xs">
+                <button type="button" onclick="applyChatWallpaper('wp-default')" class="p-3 rounded-lg bg-gray-900 border border-gray-700 hover:border-emerald-400">Default</button>
+                <button type="button" onclick="applyChatWallpaper('wp-midnight')" class="p-3 rounded-lg bg-slate-900 border border-gray-700 hover:border-emerald-400">Midnight</button>
+                <button type="button" onclick="applyChatWallpaper('wp-emerald-glow')" class="p-3 rounded-lg bg-emerald-950 border border-gray-700 hover:border-emerald-400">Emerald</button>
+                <button type="button" onclick="applyChatWallpaper('wp-aurora')" class="p-3 rounded-lg bg-indigo-950 border border-gray-700 hover:border-emerald-400">Aurora</button>
+                <button type="button" onclick="applyChatWallpaper('wp-dots')" class="p-3 rounded-lg bg-gray-900 border border-gray-700 hover:border-emerald-400">Dotted</button>
+            </div>
+            <div class="space-y-2 mb-4">
+                <label class="text-[11px] text-gray-300 block">Upload Custom Wallpaper Image:</label>
+                <input type="file" accept="image/*" onchange="handleWallpaperUpload(event)" class="w-full bg-gray-900 text-xs border border-gray-700 rounded-lg px-2 py-1.5 text-gray-300 file:mr-2 file:py-1 file:px-2 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white cursor-pointer">
+            </div>
+            <div class="flex justify-end">
+                <button type="button" onclick="closeWallpaperModal()" class="px-4 py-1.5 bg-gray-700 rounded-lg text-sm">Done</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- GENERIC ACTION MODAL -->
+    <div id="actionModal" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-50 px-4">
+        <div class="bg-gray-800 p-6 rounded-xl w-full max-w-sm border border-gray-700">
+            <h3 id="actionModalTitle" class="font-bold mb-3 text-emerald-400">Action</h3>
+            <div id="actionModalBody" class="space-y-3 mb-4"></div>
+            <div class="flex justify-end gap-2">
+                <button onclick="closeActionModal()" class="px-4 py-1.5 bg-gray-700 rounded-lg text-sm">Close</button>
+                <button id="actionModalSubmitBtn" class="px-4 py-1.5 theme-bg rounded-lg text-sm font-semibold text-white">Save</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- POLL CREATOR MODAL -->
+    <div id="pollModal" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-40 px-4">
+        <div class="bg-gray-800 p-6 rounded-xl w-full max-w-sm border border-gray-700">
+            <h3 class="font-bold mb-4 text-emerald-400">Create Interactive Poll</h3>
+            <input type="text" id="pollQuestion" placeholder="Ask a question..." class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 mb-3 text-sm focus:outline-none">
+            <input type="text" id="pollOpt1" placeholder="Option 1" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 mb-2 text-sm focus:outline-none">
+            <input type="text" id="pollOpt2" placeholder="Option 2" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 mb-4 text-sm focus:outline-none">
+            <div class="flex justify-end gap-2">
+                <button onclick="closePollModal()" class="px-4 py-1.5 bg-gray-700 rounded-lg text-sm">Cancel</button>
+                <button onclick="submitPoll()" class="px-4 py-1.5 theme-bg rounded-lg text-sm font-semibold text-white">Send Poll</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- SHARED MEDIA GALLERY DRAWER -->
+    <div id="galleryDrawer" class="hidden fixed inset-y-0 right-0 w-80 max-w-full bg-gray-800 border-l border-gray-700 p-4 shadow-2xl flex flex-col z-50">
+        <div class="flex justify-between items-center mb-4 border-b border-gray-700 pb-2">
+            <h3 class="font-bold">Shared Media & Files</h3>
+            <button onclick="closeGalleryDrawer()" class="text-gray-400 hover:text-white">✕</button>
+        </div>
+        <div id="galleryGrid" class="space-y-3 overflow-y-auto flex-1"></div>
+    </div>
+
+    <!-- TOAST NOTIFICATION -->
+    <div id="toastBanner" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 bg-gray-800 border border-emerald-500 text-gray-100 text-xs px-4 py-2.5 rounded-xl shadow-2xl z-50"></div>
+
+    <script>
+        let currentUser = null;
+        let activeContact = null;
+        let activeGroup = null;
+        let activeReplyToId = "";
+        let lastSyncToken = "";
+        let allGroups = [];
+        let heartbeatInterval = null;
+        let profileRefreshInterval = null;
+        let lightMode = false;
+        let lastUnreadTotal = null;
+        let callDurationInterval = null;
+        let callStartedAt = 0;
+        let allUsers = [];
+        let allMessages = [];
+        let pollingInterval = null;
+        let callCheckInterval = null;
+        let authMode = "login";
+        let otpResolver = null;
+        let pendingProfileAvatarBase64 = null;
+
+        let isFetchingConversation = false;
+        let isCheckingCalls = false;
+        let lastRenderedConversationKey = "";
+        let typingActive = false;
+        let typingSendTimer = null;
+        let activeCallId = null;
+
+        let soundEnabled = true;
+        let audioCtx = null;
+        let ringtoneInterval = null;
+        let hasMoreMessages = false;
+        let currentPinnedMessage = null;
+
+        let peerConnection = null;
+        let pendingLocalIceCandidates = [];
+        let processedRemoteCandidates = new Set();
+        let rtcConfigLoaded = false;
+        let localStream = null;
+        let incomingCallData = null;
+        let currentCallType = "audio";
+        let mediaRecorder = null;
+        let recordedAudioChunks = [];
+        let voiceRecordingTimer = null;
+        const MAX_VOICE_NOTE_SECONDS = 90;
+
+        let rtcConfig = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+        async function loadRtcConfig() {
+            if (rtcConfigLoaded) return;
+            try {
+                const config = await runServer("getRtcConfig", sessionToken);
+                if (config && config.status === "success" && Array.isArray(config.iceServers) && config.iceServers.length) {
+                    rtcConfig = { iceServers: config.iceServers, iceTransportPolicy: config.iceTransportPolicy || "all" };
+                } else if (config && config.status === "error") console.warn("RTC configuration:", config.message);
+            } catch (e) { console.warn("Using default STUN configuration:", e); }
+            rtcConfigLoaded = true;
+        }
+        let iceSendChain = Promise.resolve();
+        let callAttempt = 0;
+        function sendIceCandidate(candidate) {
+            if (!candidate) return Promise.resolve();
+            if (!activeCallId || !sessionToken) { pendingLocalIceCandidates.push(candidate); return Promise.resolve(); }
+            const callId = activeCallId;
+            iceSendChain = iceSendChain.then(async () => {
+                for (let attempt = 0; attempt < 4 && activeCallId === callId; attempt++) {
+                    try {
+                        const res = await runServer("signalCall", { sessionToken, callAction: "candidate", callId, candidate });
+                        if (res && res.status === "success") return;
+                    } catch (e) { console.warn("Could not send ICE candidate:", e); }
+                    await new Promise(r => setTimeout(r, 700 * (attempt + 1)));
+                }
+            });
+            return iceSendChain;
+        }
+        async function flushLocalIceCandidates() {
+            const queued = pendingLocalIceCandidates.splice(0);
+            for (const candidate of queued) if (candidate) await sendIceCandidate(candidate);
+        }
+        
+        function waitForIceGathering(pc, ms = 4000) {
+            return new Promise(resolve => {
+                if (pc.iceGatheringState === "complete") return resolve();
+                const done = () => { clearTimeout(timer); pc.removeEventListener("icegatheringstatechange", check); resolve(); };
+                const check = () => { if (pc.iceGatheringState === "complete") done(); };
+                const timer = setTimeout(done, ms);
+                pc.addEventListener("icegatheringstatechange", check);
+            });
+        }
+        async function addRemoteIceCandidates(candidates) {
+            if (!peerConnection || !peerConnection.remoteDescription || !Array.isArray(candidates)) return;
+            for (const candidate of candidates) {
+                const key = JSON.stringify(candidate);
+                if (processedRemoteCandidates.has(key)) continue;
+                processedRemoteCandidates.add(key);
+                try { await peerConnection.addIceCandidate(new RTCIceCandidate(candidate)); }
+                catch (e) { console.warn("Remote ICE candidate could not be added:", e); }
+            }
+        }
+
+        function getAudioContext() {
+            if (!audioCtx) {
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                if (Ctx) audioCtx = new Ctx();
+            }
+            if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+            return audioCtx;
+        }
+
+        function toggleSoundEffects() {
+            soundEnabled = !soundEnabled;
+            document.getElementById("soundToggleBtn").innerText = soundEnabled ? "🔊" : "🔇";
+            if (!soundEnabled) stopRingtone();
+            showToast(soundEnabled ? "Sounds enabled." : "Sounds muted.");
+        }
+
+        function playMessageChime() {
+            if (!soundEnabled) return;
+            try {
+                const ctx = getAudioContext();
+                if (!ctx) return;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
+                gain.gain.setValueAtTime(0.08, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.26);
+            } catch (e) {}
+        }
+
+        function startRingtone() {
+            if (!soundEnabled || ringtoneInterval) return;
+            const pulse = () => {
+                try {
+                    const ctx = getAudioContext();
+                    if (!ctx) return;
+                    [440, 480].forEach(freq => {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = "sine";
+                        osc.frequency.value = freq;
+                        gain.gain.setValueAtTime(0.06, ctx.currentTime);
+                        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.65);
+                        osc.connect(gain);
+                        gain.connect(ctx.destination);
+                        osc.start();
+                        osc.stop(ctx.currentTime + 0.7);
+                    });
+                } catch (e) {}
+            };
+            pulse();
+            ringtoneInterval = setInterval(pulse, 1800);
+        }
+
+        function stopRingtone() {
+            if (ringtoneInterval) {
+                clearInterval(ringtoneInterval);
+                ringtoneInterval = null;
+            }
+        }
+
+        function showMobileChat() {
+            document.getElementById("sidebarPane").classList.add("hidden", "md:flex");
+            document.getElementById("chatPane").classList.remove("hidden");
+            document.getElementById("chatPane").classList.add("flex");
+        }
+
+        function showMobileSidebar() {
+            document.getElementById("sidebarPane").classList.remove("hidden");
+            document.getElementById("chatPane").classList.add("hidden");
+            document.getElementById("chatPane").classList.remove("flex");
+        }
+
+        function togglePasswordVisibility(inputId, btn) {
+            const input = document.getElementById(inputId);
+            if (!input) return;
+            const isHidden = input.type === "password";
+            input.type = isHidden ? "text" : "password";
+            btn.textContent = isHidden ? "🙈" : "👁️";
+        }
+
+        function compressImageFile(file, maxSize = 150, quality = 0.72) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const img = new Image();
+                    img.onload = function() {
+                        const canvas = document.createElement("canvas");
+                        let w = img.width;
+                        let h = img.height;
+                        if (w > h) {
+                            if (w > maxSize) { h = Math.round(h * maxSize / w); w = maxSize; }
+                        } else {
+                            if (h > maxSize) { w = Math.round(w * maxSize / h); h = maxSize; }
+                        }
+                        canvas.width = w;
+                        canvas.height = h;
+                        const ctx = canvas.getContext("2d");
+                        ctx.drawImage(img, 0, 0, w, h);
+                        resolve(canvas.toDataURL("image\/jpeg", quality));
+                    };
+                    img.onerror = () => reject(new Error("Invalid image file."));
+                    img.src = e.target.result;
+                };
+                reader.onerror = () => reject(new Error("Could not read image file."));
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function openWallpaperModal() { document.getElementById("wallpaperModal").classList.remove("hidden"); }
+        function closeWallpaperModal() { document.getElementById("wallpaperModal").classList.add("hidden"); }
+        function applyChatWallpaper(value) {
+            const box = document.getElementById("chatMessages");
+            box.classList.remove("wp-default", "wp-midnight", "wp-emerald-glow", "wp-aurora", "wp-dots");
+            box.style.backgroundImage = "";
+
+            if (value && value.startsWith("wp-")) {
+                box.classList.add(value);
+            } else if (value) {
+                box.style.backgroundImage = ("linear-gradient(rgba(17, 24, 39, 0.72), rgba(17, 24, 39, 0.72)), url(\"" + (value) + "\")");
+            } else {
+                box.classList.add("wp-default");
+            }
+
+            if (currentUser) {
+                try { localStorage.setItem("echat_wp_" + currentUser.email, value || "wp-default"); } catch (e) {}
+            }
+            showToast("Chat wallpaper updated.");
+        }
+        async function handleWallpaperUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            event.target.value = "";
+            if (!file) return;
+            try {
+                const compressed = await compressImageFile(file, 960, 0.75);
+                applyChatWallpaper(compressed);
+                closeWallpaperModal();
+            } catch (err) { showToast(err.message, true); }
+        }
+        function restoreSavedWallpaper() {
+            if (!currentUser) return;
+            try {
+                const saved = localStorage.getItem("echat_wp_" + currentUser.email);
+                if (saved) applyChatWallpaper(saved);
+            } catch (e) {}
+        }
+
+        function showToast(msg, isError = false) {
+            const toast = document.getElementById("toastBanner");
+            toast.innerText = msg;
+            toast.className = ("fixed bottom-5 left-1\/2 -translate-x-1\/2 bg-gray-800 border " + (isError ? "border-rose-500 text-rose-200" : "border-emerald-500 text-gray-100") + " text-xs px-4 py-2.5 rounded-xl shadow-2xl z-50 max-w-md text-center");
+            toast.classList.remove("hidden");
+            clearTimeout(toast._timer);
+            toast._timer = setTimeout(() => toast.classList.add("hidden"), 4500);
+        }
+
+        function showError(msg) {
+            const errBox = document.getElementById("loginError");
+            document.getElementById("loginSuccess").classList.add("hidden");
+            errBox.innerText = msg;
+            errBox.classList.remove("hidden");
+        }
+
+        function showSuccess(msg) {
+            const succBox = document.getElementById("loginSuccess");
+            document.getElementById("loginError").classList.add("hidden");
+            succBox.innerText = msg;
+            succBox.classList.remove("hidden");
+        }
+
+        function requestOtpFromModal(title, desc) {
+            return new Promise(resolve => {
+                otpResolver = resolve;
+                document.getElementById("otpModalTitle").innerText = title;
+                document.getElementById("otpModalDesc").innerText = desc;
+                document.getElementById("otpCodeInput").value = "";
+                document.getElementById("otpModal").classList.remove("hidden");
+                document.getElementById("otpCodeInput").focus();
+            });
+        }
+
+        function closeOtpModal(confirmed) {
+            document.getElementById("otpModal").classList.add("hidden");
+            const val = confirmed ? document.getElementById("otpCodeInput").value.trim() : null;
+            if (otpResolver) {
+                otpResolver(val);
+                otpResolver = null;
+            }
+        }
+
+        function openActionModal(title, bodyHtml, onSave, showSave = true) {
+            document.getElementById("actionModalTitle").innerText = title;
+            document.getElementById("actionModalBody").innerHTML = bodyHtml;
+            const saveBtn = document.getElementById("actionModalSubmitBtn");
+            saveBtn.classList.toggle("hidden", !showSave);
+            saveBtn.onclick = async () => { if (onSave) await onSave(); };
+            document.getElementById("actionModal").classList.remove("hidden");
+        }
+
+        function closeActionModal() { document.getElementById("actionModal").classList.add("hidden"); }
+
+        function resetAuthButtonText() {
+            const authBtn = document.getElementById("authBtn");
+            authBtn.disabled = false;
+            authBtn.innerText = authMode === "register" ? "Sign Up" : (authMode === "forgot" ? "Reset Password" : "Log In");
+        }
+
+        function switchAuthMode(mode) {
+            authMode = mode;
+            document.getElementById("loginError").classList.add("hidden");
+            document.getElementById("loginSuccess").classList.add("hidden");
+            
+            const regFields = document.getElementById("registerFields");
+            const forgotFields = document.getElementById("forgotFields");
+            const passwordWrapper = document.getElementById("passwordWrapper");
+            const authBtn = document.getElementById("authBtn");
+            const authToggle = document.getElementById("authToggleBtn");
+            const forgotToggle = document.getElementById("forgotToggleBtn");
+            const backBtn = document.getElementById("authBackBtn");
+            const heading = document.getElementById("authHeading");
+            const subtitle = document.getElementById("authSubtitle");
+
+            regFields.classList.add("hidden");
+            forgotFields.classList.add("hidden");
+            passwordWrapper.classList.remove("hidden");
+            authBtn.disabled = false;
+            backBtn.classList.toggle("hidden", mode === "login");
+
+            if (mode === "login") {
+                heading.innerText = "Log In";
+                authBtn.innerText = "Log In";
+                subtitle.innerText = "Sign in to continue to Chat-E";
+                authToggle.innerText = "Don't have an account? Sign Up";
+                authToggle.onclick = () => switchAuthMode("register");
+                forgotToggle.classList.remove("hidden");
+            } else if (mode === "register") {
+                heading.innerText = "Sign Up";
+                regFields.classList.remove("hidden");
+                authBtn.innerText = "Create Account";
+                subtitle.innerText = "Create your Chat-E account";
+                authToggle.innerText = "Already have an account? Log In";
+                authToggle.onclick = () => switchAuthMode("login");
+                forgotToggle.classList.add("hidden");
+            } else if (mode === "forgot") {
+                heading.innerText = "Reset Password";
+                passwordWrapper.classList.add("hidden");
+                forgotFields.classList.remove("hidden");
+                authBtn.innerText = "Send Reset Code";
+                subtitle.innerText = "Recover access to your Chat-E account";
+                authToggle.innerText = "Back to Log In";
+                authToggle.onclick = () => switchAuthMode("login");
+                forgotToggle.classList.add("hidden");
+            }
+        }
+
+        async function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            try {
+                uploadedAvatarBase64 = await compressImageFile(file, 140, 0.68);
+                document.getElementById("avatarPreviewImg").src = uploadedAvatarBase64;
+                document.getElementById("avatarPreviewContainer").classList.remove("hidden");
+            } catch (err) { showError(err.message); }
+        }
+
+        function renderAvatar(url, name, size = "w-10 h-10") {
+            if (url && url.trim() !== "") {
+                const safeUrl = escapeHtml(url.trim());
+                return ("<img src=\"" + (safeUrl) + "\" alt=\"" + (escapeHtml(name)) + "\" class=\"" + (size) + " rounded-full object-cover border border-gray-700 flex-shrink-0\" loading=\"lazy\">");
+            } else {
+                const initial = (name || "U").charAt(0).toUpperCase();
+                return ("<div class=\"" + (size) + " rounded-full theme-bg text-white flex items-center justify-center font-bold text-sm shadow flex-shrink-0\">" + (initial) + "<\/div>");
+            }
+        }
+
+        function escapeHtml(value) {
+            return String(value == null ? "" : value).replace(/[&<>\x22\x27]/g, ch => ({
+                '&': "&amp;", '<': "&lt;", '>': "&gt;", '"': "&quot;", "'": "&#39;"
+            }[ch]));
+        }
+
+        function parseMessageText(text) {
+            if (!text) return "";
+            const safeText = escapeHtml(text);
+            if (safeText.startsWith("\x60\x60\x60") && safeText.endsWith("\x60\x60\x60")) {
+                const code = safeText.slice(3, -3).trim();
+                return ("<pre class=\"bg-gray-950 p-2 rounded text-xs font-mono text-emerald-300 overflow-x-auto\"><code>" + (code) + "<\/code><\/pre>");
+            }
+            const urlRegex = /(https?:\x2F\x2F[^\s&<]+)/g;
+            return safeText.replace(urlRegex, url => {
+                const href = url.replace(/&amp;/g, "&");
+                return ("<a href=\"" + (href) + "\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"underline text-cyan-300 hover:text-cyan-100 break-all\">" + (url) + "<\/a>");
+            });
+        }
+
+        function enterApp(user, token) {
+            currentUser = user;
+            sessionToken = token;
+                        applyTheme(currentUser.theme || currentTheme);
+            restoreSavedWallpaper();
+            document.getElementById("currentUserDisplay").innerText = currentUser.displayName;
+            document.getElementById("currentUserBio").innerText = currentUser.bio;
+            document.getElementById("currentUserAvatarContainer").innerHTML = renderAvatar(currentUser.avatarUrl, currentUser.displayName, "w-9 h-9");
+            document.getElementById("loginScreen").style.display = "none";
+            document.getElementById("loginScreen").classList.add("hidden");
+            document.getElementById("appScreen").style.display = "flex";
+            document.getElementById("appScreen").classList.remove("hidden");
+            document.getElementById("adminBtn").classList.toggle("hidden", currentUser.role !== "ADMIN");
+            loadUsers();
+            if (profileRefreshInterval) clearInterval(profileRefreshInterval);
+            profileRefreshInterval = setInterval(() => {
+                if (currentUser && sessionToken && !document.hidden) loadUsers();
+            }, 15000);
+            startCallPolling();
+            if (heartbeatInterval) clearInterval(heartbeatInterval);
+            heartbeat();
+            heartbeatInterval = setInterval(heartbeat, 45000);
+        }
+
+        async function logout() {
+            if (sessionToken) runServer("logoutUser", { sessionToken }).catch(() => {});
+            try { localStorage.removeItem("echat_session_token"); } catch (e) {}
+            clearInterval(pollingInterval);
+            clearInterval(callCheckInterval);
+            clearInterval(heartbeatInterval);
+            clearInterval(profileRefreshInterval);
+            profileRefreshInterval = null;
+            stopRingtone();
+            currentUser = null;
+            sessionToken = "";
+            activeContact = null;
+            activeGroup = null;
+            document.getElementById("appScreen").style.display = "none";
+            document.getElementById("appScreen").classList.add("hidden");
+            document.getElementById("loginScreen").style.display = "flex";
+            document.getElementById("loginScreen").classList.remove("hidden");
+            switchAuthMode("login");
+            showToast("Signed out.");
+        }
+
+        async function handleAuth() {
+            const authBtn = document.getElementById("authBtn");
+            if (authBtn.disabled) return;
+
+            const email = document.getElementById("emailInput").value.trim();
+            const password = document.getElementById("passwordInput").value.trim();
+            
+            document.getElementById("loginError").classList.add("hidden");
+            if (!email) { showError("Please enter your email address."); return; }
+            if ((authMode === "login" || authMode === "register") && !password) { showError("Please enter your password."); return; }
+
+            authBtn.innerText = "Please wait...";
+            authBtn.disabled = true;
+
+            try {
+                let data;
+                if (authMode === "register") {
+                    const displayName = document.getElementById("nameInput").value.trim();
+                    const bio = document.getElementById("bioInput").value.trim() || "Available";
+                    data = await runServer("registerUser", { email, password, displayName, avatarUrl: uploadedAvatarBase64, bio, theme: currentTheme });
+                } else if (authMode === "forgot") {
+                    const newPassword = document.getElementById("newPasswordInput").value.trim();
+                    if (newPassword.length < 8) {
+                        showError("Use at least 8 characters for your new password.");
+                        resetAuthButtonText();
+                        return;
+                    }
+                    const request = await runServer("forgotPassword", { email });
+                    if (!request || request.status !== "success") throw new Error((request && request.message) || "Could not request reset code.");
+                    const code = await requestOtpFromModal("Password Reset Verification", "Enter the 6-digit password reset code sent to your email.");
+                    if (!code) {
+                        showError("Password reset cancelled.");
+                        resetAuthButtonText();
+                        return;
+                    }
+                    data = await runServer("completePasswordReset", { email, code, newPassword });
+                    if (data && data.status === "success") {
+                        showSuccess(data.message);
+                        resetAuthButtonText();
+                        setTimeout(() => switchAuthMode("login"), 1500);
+                        return;
+                    }
+                } else {
+                    data = await runServer("loginUser", { email, password });
+                    if (data && data.requiresOtp) {
+                        const code = await requestOtpFromModal("Two-Factor Sign-In", "Enter the 6-digit sign-in code sent to your email.");
+                        if (!code) {
+                            showError("Sign-in verification cancelled.");
+                            resetAuthButtonText();
+                            return;
+                        }
+                        data = await runServer("verifyLoginOtp", { email, code });
+                    }
+                }
+
+                if (data && data.status === "success" && data.user) {
+                    resetAuthButtonText();
+                    enterApp(data.user, data.sessionToken || "");
+                } else {
+                    showError((data && data.message) || "Sign-in was not accepted. Check your credentials.");
+                    resetAuthButtonText();
+                }
+            } catch (err) {
+                showError(err.message || String(err));
+                resetAuthButtonText();
+            }
+        }
+
+        
+        async function requestCallMedia(callType) {
+            if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                throw new Error("Calls require a secure HTTPS \/exec page and a browser with microphone\/camera support.");
+            }
+            try { return await navigator.mediaDevices.getUserMedia({ audio: true, video: callType === "video" }); }
+            catch (err) {
+                if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") throw new Error("Microphone\/camera permission was denied.");
+                if (err.name === "NotFoundError" || err.name === "DevicesNotFoundError") throw new Error("No microphone or camera was detected.");
+                if (err.name === "NotReadableError") throw new Error("Your microphone or camera is already in use.");
+                throw new Error(err.message || "Could not access your microphone or camera.");
+            }
+        }
+        function serializeRtcDescription(d) { return { type: d.type, sdp: d.sdp }; }
+        async function startCall(callType) {
+            if (!activeContact || activeGroup || activeCallId) return;
+            currentCallType = callType; pendingLocalIceCandidates = []; processedRemoteCandidates.clear();
+            const attempt = ++callAttempt;
+            document.getElementById("callModal").classList.remove("hidden");
+            document.getElementById("callStatusText").innerText = "Preparing call…";
+            try {
+                await loadRtcConfig();
+                const media = await requestCallMedia(callType);
+                if (attempt !== callAttempt) { media.getTracks().forEach(t => t.stop()); return; }
+                localStream = media;
+                document.getElementById("callStatusText").innerText = ("Calling " + (activeContact.effectiveName || activeContact.email) + "…");
+                document.getElementById("localVideo").srcObject = localStream;
+                document.getElementById("localVideo").classList.toggle("hidden", callType !== "video");
+                document.getElementById("remoteVideo").classList.toggle("hidden", callType !== "video");
+                createPeerConnection();
+                localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+                const offer = await peerConnection.createOffer();
+                await peerConnection.setLocalDescription(offer);
+                await waitForIceGathering(peerConnection);
+                if (attempt !== callAttempt) return;
+                pendingLocalIceCandidates = [];
+                const result = await runServer("signalCall", { sessionToken, callAction: "offer", recipientEmail: activeContact.email, callType, signal: serializeRtcDescription(peerConnection.localDescription) });
+                if (!result || result.status !== "success") throw new Error((result && result.message) || "Could not start the call.");
+                if (attempt !== callAttempt) {
+                    runServer("signalCall", { sessionToken, callAction: "end", callId: result.callId }).catch(() => {});
+                    return;
+                }
+                activeCallId = result.callId;
+                await flushLocalIceCandidates();
+                document.getElementById("callStatusText").innerText = "Ringing…";
+            } catch (err) { if (attempt !== callAttempt) return; showToast(err.message || String(err), true); endCall(false); }
+        }
+        function createPeerConnection() {
+            if (peerConnection) peerConnection.close();
+            peerConnection = new RTCPeerConnection(rtcConfig);
+            peerConnection.onicecandidate = event => { if (event.candidate) sendIceCandidate(event.candidate.toJSON ? event.candidate.toJSON() : event.candidate); };
+            peerConnection.onconnectionstatechange = () => {
+                if (!peerConnection) return;
+                if (peerConnection.connectionState === "connected") { document.getElementById("callStatusText").innerText = "Call connected"; startCallDurationTimer(); }
+                if (["failed","disconnected"].includes(peerConnection.connectionState)) document.getElementById("callStatusText").innerText = "Connection interrupted. Checking network…";
+            };
+            peerConnection.ontrack = event => {
+                const stream = event.streams && event.streams[0]; if (!stream) return;
+                const audio = document.getElementById("remoteAudio"); audio.srcObject = stream; audio.play().catch(() => {});
+                const video = document.getElementById("remoteVideo");
+                if (currentCallType === "video") { video.srcObject = stream; video.classList.remove("hidden"); video.play().catch(() => {}); }
+            };
+        }
+        async function startCallPolling() {
+            if (callCheckInterval) clearInterval(callCheckInterval);
+            callCheckInterval = setInterval(async () => {
+                if (!currentUser || !sessionToken || isCheckingCalls) return;
+                isCheckingCalls = true;
+                try {
+                    const res = await runServer("checkCalls", sessionToken);
+                    if (res.status === "incoming" && !incomingCallData && !activeCallId && document.getElementById("callModal").classList.contains("hidden")) {
+                        incomingCallData = res; activeCallId = res.callId;
+                        document.getElementById("incomingCallerText").innerText = ("" + (res.callerEmail) + " is calling (" + (res.callType) + ")…");
+                        document.getElementById("incomingCallModal").classList.remove("hidden"); startRingtone();
+                    } else if (res.callId && res.callId === activeCallId && peerConnection) {
+                        if (res.status === "connected") {
+                            if (res.signal && !peerConnection.remoteDescription) {
+                                await peerConnection.setRemoteDescription(new RTCSessionDescription(res.signal));
+                                document.getElementById("callStatusText").innerText = "Connecting…";
+                            }
+                            await addRemoteIceCandidates(res.answerCandidates || []);
+                        } else if (res.status === "active") {
+                            await addRemoteIceCandidates(res.offerCandidates || []);
+                        } else if (res.status === "ended") { endCall(false); showToast("Call ended."); }
+                    } else if (res.status === "ended" && res.callId === activeCallId) { endCall(false); showToast("Call ended."); }
+                } catch (e) {}
+                finally { isCheckingCalls = false; }
+            }, 2500);
+        }
+        async function acceptIncomingCall() {
+            stopRingtone(); if (!incomingCallData) return;
+            const call = incomingCallData; currentCallType = call.callType || "audio";
+            pendingLocalIceCandidates = []; processedRemoteCandidates.clear();
+            document.getElementById("incomingCallModal").classList.add("hidden");
+            document.getElementById("callModal").classList.remove("hidden");
+            document.getElementById("callStatusText").innerText = "Preparing to answer…";
+            try {
+                await loadRtcConfig(); localStream = await requestCallMedia(currentCallType);
+                document.getElementById("localVideo").srcObject = localStream;
+                document.getElementById("localVideo").classList.toggle("hidden", currentCallType !== "video");
+                document.getElementById("remoteVideo").classList.toggle("hidden", currentCallType !== "video");
+                createPeerConnection(); localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+                await peerConnection.setRemoteDescription(new RTCSessionDescription(call.signal));
+                await addRemoteIceCandidates(call.offerCandidates || []);
+                const answer = await peerConnection.createAnswer(); await peerConnection.setLocalDescription(answer);
+                await waitForIceGathering(peerConnection);
+                pendingLocalIceCandidates = [];
+                const result = await runServer("signalCall", { sessionToken, callAction: "answer", callId: call.callId, signal: serializeRtcDescription(peerConnection.localDescription) });
+                if (!result || result.status !== "success") throw new Error((result && result.message) || "Could not answer the call.");
+                incomingCallData = null; activeCallId = call.callId; await flushLocalIceCandidates();
+                document.getElementById("callStatusText").innerText = "Connecting…";
+            } catch (e) { showToast(e.message || String(e), true); endCall(true); }
+        }
+
+        function rejectIncomingCall() {
+            stopRingtone();
+            const callIdToReject = activeCallId || (incomingCallData && incomingCallData.callId);
+            document.getElementById("incomingCallModal").classList.add("hidden");
+            incomingCallData = null;
+            activeCallId = null;
+            if (sessionToken && callIdToReject) {
+                runServer("signalCall", { sessionToken, callAction: "end", callId: callIdToReject }).catch(() => {});
+            }
+        }
+
+        function endCall(notifyServer = true) {
+            callAttempt++;
+            document.getElementById("muteBtn").innerText = "🎤 Mute";
+            document.getElementById("videoToggleBtn").innerText = "📹 Cam Off";
+            stopRingtone();
+            if (callDurationInterval) clearInterval(callDurationInterval);
+            callDurationInterval = null;
+            callStartedAt = 0;
+            const callIdToEnd = activeCallId || (incomingCallData && incomingCallData.callId);
+            if (localStream) localStream.getTracks().forEach(track => track.stop());
+            if (peerConnection) peerConnection.close();
+            peerConnection = null;
+            localStream = null;
+            incomingCallData = null;
+            pendingLocalIceCandidates = []; processedRemoteCandidates.clear();
+            activeCallId = null;
+
+            document.getElementById("callModal").classList.add("hidden");
+            document.getElementById("incomingCallModal").classList.add("hidden");
+            document.getElementById("localVideo").classList.add("hidden");
+            document.getElementById("remoteVideo").classList.add("hidden");
+            document.getElementById("remoteAudio").srcObject = null;
+            document.getElementById("remoteAudio").muted = false;
+            document.getElementById("speakerBtn").innerText = "🔊 Speaker";
+            document.getElementById("remoteVideo").srcObject = null;
+            if (notifyServer && sessionToken && callIdToEnd) {
+                runServer("signalCall", { sessionToken, callAction: "end", callId: callIdToEnd }).catch(() => {});
+            }
+        }
+
+        function toggleMute() {
+            if (!localStream) return;
+            const audioTrack = localStream.getAudioTracks()[0];
+            if (!audioTrack) return;
+            audioTrack.enabled = !audioTrack.enabled;
+            document.getElementById("muteBtn").innerText = audioTrack.enabled ? "🎤 Mute" : "🔇 Unmute";
+        }
+
+        function toggleVideo() {
+            if (!localStream) return;
+            const videoTrack = localStream.getVideoTracks()[0];
+            if (videoTrack) {
+                videoTrack.enabled = !videoTrack.enabled;
+                document.getElementById("videoToggleBtn").innerText = videoTrack.enabled ? "📹 Cam Off" : "📷 Cam On";
+            }
+        }
+
+        
+        function openAddUserModal() { document.getElementById("addUserModal").classList.remove("hidden"); }
+        function closeAddUserModal() { document.getElementById("addUserModal").classList.add("hidden"); }
+        async function submitAddUser() {
+            const targetEmail = document.getElementById("newContactEmail").value.trim();
+            const targetName = document.getElementById("newContactName").value.trim();
+            if (!targetEmail) return showToast("Enter a contact email.", true);
+
+            const result = await runServer("addUser", { sessionToken, targetEmail, targetName });
+            if (!result || result.status !== "success") {
+                return showToast((result && result.message) || "Could not add this contact.", true);
+            }
+            closeAddUserModal();
+            document.getElementById("newContactEmail").value = "";
+            document.getElementById("newContactName").value = "";
+            loadUsers();
+            showToast("Contact added.");
+        }
+
+        function openCreateGroupModal() { document.getElementById("createGroupModal").classList.remove("hidden"); }
+        function closeCreateGroupModal() { document.getElementById("createGroupModal").classList.add("hidden"); }
+        async function submitCreateGroup() {
+            const name = document.getElementById("groupNameInput").value.trim();
+            const description = document.getElementById("groupDescInput").value.trim();
+            const membersText = document.getElementById("groupMembersInput").value;
+            if (!name) return showToast("Enter a group name.", true);
+            const members = membersText.split(",").map(x => x.trim()).filter(Boolean);
+            const result = await runServer("createGroup", { sessionToken, name, description, members });
+            if (!result || result.status !== "success") {
+                return showToast((result && result.message) || "Could not create group.", true);
+            }
+            closeCreateGroupModal();
+            document.getElementById("groupNameInput").value = "";
+            document.getElementById("groupDescInput").value = "";
+            document.getElementById("groupMembersInput").value = "";
+            await loadUsers();
+            showToast("Group created.");
+        }
+
+        async function openGroupMembersModal() {
+            if (!activeGroup) return;
+            const res = await runServer("getGroupMembers", sessionToken, activeGroup.groupId);
+            if (!res || res.status !== "success") return showToast((res && res.message) || "Could not load members.", true);
+
+            const amAdmin = res.members.some(m => m.email === currentUser.email && m.role === "ADMIN");
+            const listHtml = res.members.map(m => ("\n                <div class=\"flex justify-between items-center py-1.5 border-b border-gray-700\/60 text-xs\">\n                    <span class=\"truncate\">" + (escapeHtml(m.email)) + " <span class=\"text-[10px] text-emerald-400\">(" + (m.role) + ")<\/span><\/span>\n                    " + ((amAdmin && m.email !== currentUser.email) || m.email === currentUser.email
+                        ? ("<button onclick=\"removeMemberFromGroup('" + (escapeHtml(m.email)) + "')\" class=\"text-rose-400 hover:text-rose-300 text-[11px] ml-2\">" + (m.email === currentUser.email ? "Leave" : "Remove") + "<\/button>")
+                        : "") + "\n                <\/div>\n            ")).join("");
+
+            const addHtml = amAdmin ? ("\n                <div class=\"flex gap-2 pt-2\">\n                    <input type=\"email\" id=\"addGroupMemberEmail\" placeholder=\"Add user email...\" class=\"flex-1 bg-gray-900 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none\">\n                    <button onclick=\"addMemberToGroup()\" class=\"theme-bg text-white px-3 py-1.5 rounded-lg text-xs font-semibold\">Add<\/button>\n                <\/div>") : "";
+
+            openActionModal(("Members · " + (activeGroup.name)), ("<div class=\"max-h-56 overflow-y-auto\">" + (listHtml) + "<\/div>" + (addHtml)), null, false);
+        }
+
+        async function addMemberToGroup() {
+            const email = document.getElementById("addGroupMemberEmail").value.trim();
+            if (!email || !activeGroup) return;
+            const res = await runServer("addGroupMember", { sessionToken, groupId: activeGroup.groupId, memberEmail: email });
+            if (res && res.status === "success") {
+                showToast("Member added.");
+                openGroupMembersModal();
+            } else {
+                showToast((res && res.message) || "Could not add member.", true);
+            }
+        }
+
+        async function removeMemberFromGroup(memberEmail) {
+            if (!activeGroup) return;
+            const res = await runServer("removeGroupMember", { sessionToken, groupId: activeGroup.groupId, memberEmail });
+            if (res && res.status === "success") {
+                showToast(memberEmail === currentUser.email ? "You left the group." : "Member removed.");
+                if (memberEmail === currentUser.email) {
+                    closeActionModal();
+                    activeGroup = null;
+                    showMobileSidebar();
+                    loadUsers();
+                } else {
+                    openGroupMembersModal();
+                }
+            } else {
+                showToast((res && res.message) || "Action failed.", true);
+            }
+        }
+
+        async function loadUsers() {
+            if (!currentUser || !sessionToken) return;
+            try {
+                const data = await runServer("getRegisteredUsers", sessionToken);
+                if (data.status === "success") {
+                    let combined = data.users;
+                    const unreadTotal = combined.reduce((sum, u) => sum + Number(u.unreadCount || 0), 0);
+                    if (lastUnreadTotal !== null && unreadTotal > lastUnreadTotal) {
+                        playMessageChime();
+                        if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+                            new Notification("Chat-E", { body: "You have new messages." });
+                        }
+                    }
+                    lastUnreadTotal = unreadTotal;
+
+                    const groupData = await runServer("getGroupsForUser", sessionToken);
+                    allGroups = groupData && groupData.status === "success" ? groupData.groups : [];
+                    combined = combined.concat(allGroups.map(g => ({
+                        ...g,
+                        email: "group:" + g.groupId,
+                        effectiveName: "👥 " + g.name,
+                        displayName: g.name,
+                        bio: g.description || "Group chat",
+                        avatarUrl: "",
+                        isGroup: true,
+                        isPinned: false,
+                        unreadCount: 0
+                    })));
+                    combined.sort((a, b) => (b.isPinned - a.isPinned) || (b.unreadCount - a.unreadCount));
+                    allUsers = combined;
+
+                    if (activeContact && !activeGroup) {
+                        const freshContact = combined.find(u => String(u.email).toLowerCase() === String(activeContact.email).toLowerCase());
+                        if (freshContact) {
+                            activeContact = freshContact;
+                            const nameEl = document.getElementById("activeChatName");
+                            const bioEl = document.getElementById("activeChatBio");
+                            const avatarEl = document.getElementById("activeChatAvatarContainer");
+                            if (nameEl) nameEl.innerText = freshContact.effectiveName;
+                            if (bioEl) bioEl.innerText = freshContact.bio || "Available";
+                            if (avatarEl) avatarEl.innerHTML = renderAvatar(freshContact.avatarUrl, freshContact.effectiveName, "w-10 h-10");
+                        }
+                    }
+
+                    filterContacts();
+                }
+            } catch (err) {}
+        }
+
+        function renderUserList(users) {
+            const container = document.getElementById("userList");
+            container.innerHTML = "";
+            if (users.length === 0) {
+                container.innerHTML = ("<div class=\"p-4 text-center text-xs text-gray-500\">No contacts yet. Click <b>+ User<\/b> above (try adding aria@echat.ai).<\/div>");
+                return;
+            }
+
+            const activeKey = activeGroup ? ("group:" + activeGroup.groupId) : (activeContact ? activeContact.email : "");
+
+            users.forEach(user => {
+                const div = document.createElement("div");
+                div.className = ("p-3 hover:bg-gray-700\/50 cursor-pointer transition flex justify-between items-center " + (activeKey === user.email ? "bg-gray-700" : ""));
+                div.onclick = () => selectContact(user);
+
+                const badge = user.unreadCount > 0 ? ("<span class=\"theme-badge text-gray-950 font-bold text-xs px-2 py-0.5 rounded-full\">" + (user.unreadCount) + "<\/span>") : "";
+                const pinIcon = user.isPinned ? ("<span class=\"text-xs text-yellow-400 mr-1\">📌<\/span>") : "";
+                const avatarHtml = renderAvatar(user.avatarUrl, user.effectiveName, "w-10 h-10");
+                const presence = user.isGroup ? "" : (user.isOnline ? "<span class=\"inline-block w-2 h-2 rounded-full bg-emerald-400 mr-1.5\"><\/span>" : "<span class=\"inline-block w-2 h-2 rounded-full bg-gray-500 mr-1.5\"><\/span>");
+
+                div.innerHTML = ("\n                    <div class=\"flex items-center gap-3 min-w-0\">\n                        " + (avatarHtml) + "\n                        <div class=\"min-w-0\">\n                            <div class=\"font-semibold text-sm flex items-center truncate\">" + (pinIcon) + (presence) + (escapeHtml(user.effectiveName)) + "<\/div>\n                            <div class=\"text-[10px] text-gray-400 truncate max-w-[180px]\">" + (escapeHtml(user.bio)) + "<\/div>\n                        <\/div>\n                    <\/div>\n                    " + (badge) + "\n                ");
+                container.appendChild(div);
+            });
+        }
+
+        function filterContacts() {
+            const query = document.getElementById("contactSearch").value.toLowerCase();
+            const filtered = allUsers.filter(u => String(u.effectiveName || "").toLowerCase().includes(query));
+            renderUserList(filtered);
+        }
+
+        function setChatHeaderControls(isGroup) {
+            document.getElementById("audioCallBtn").classList.toggle("hidden", isGroup);
+            document.getElementById("videoCallBtn").classList.toggle("hidden", isGroup);
+            document.getElementById("groupMembersBtn").classList.toggle("hidden", !isGroup);
+            document.getElementById("pinBtn").classList.toggle("hidden", isGroup);
+            document.getElementById("reportBtn").classList.toggle("hidden", isGroup);
+            document.getElementById("blockBtn").classList.toggle("hidden", isGroup);
+            document.getElementById("pollOpenBtn").classList.toggle("hidden", isGroup);
+            document.getElementById("messageExpiry").classList.toggle("hidden", isGroup);
+        }
+
+        async function selectContact(user) {
+            if (user && user.isGroup) return selectGroup(user);
+            activeGroup = null;
+            activeContact = user;
+            cancelReply();
+            lastSyncToken = "";
+            lastRenderedConversationKey = "";
+            allMessages = [];
+            hasMoreMessages = false;
+            updatePinnedBanner(null);
+
+            document.getElementById("chatHeader").classList.remove("hidden");
+            document.getElementById("msgSearchContainer").classList.remove("hidden");
+            document.getElementById("chatInputArea").classList.remove("hidden");
+            document.getElementById("typingIndicator").classList.add("hidden");
+            setChatHeaderControls(false);
+
+            document.getElementById("activeChatName").innerText = user.effectiveName;
+            document.getElementById("activeChatBio").innerText = user.bio;
+            document.getElementById("activeChatAvatarContainer").innerHTML = renderAvatar(user.avatarUrl, user.effectiveName, "w-9 h-9");
+            document.getElementById("blockBtn").innerText = user.isBlocked ? "Unblock" : "Block";
+            document.getElementById("pinBtn").innerText = user.isPinned ? "📌 Unpin" : "📌 Pin";
+
+            showMobileChat();
+            try { await runServer("markMessagesAsRead", { sessionToken, otherUserEmail: user.email }); } catch (e) {}
+
+            loadConversation(true);
+            if (pollingInterval) clearInterval(pollingInterval);
+            pollingInterval = setInterval(() => { loadConversation(false); checkTyping(); }, 6000);
+            loadUsers();
+        }
+
+        async function selectGroup(group) {
+            activeGroup = group;
+            activeContact = null;
+            cancelReply();
+            lastSyncToken = "";
+            lastRenderedConversationKey = "";
+            allMessages = [];
+            hasMoreMessages = false;
+            updatePinnedBanner(null);
+
+            document.getElementById("chatHeader").classList.remove("hidden");
+            document.getElementById("msgSearchContainer").classList.remove("hidden");
+            document.getElementById("chatInputArea").classList.remove("hidden");
+            document.getElementById("typingIndicator").classList.add("hidden");
+            setChatHeaderControls(true);
+
+            document.getElementById("activeChatName").innerText = group.name;
+            document.getElementById("activeChatBio").innerText = group.description || "Group conversation";
+            document.getElementById("activeChatAvatarContainer").innerHTML = renderAvatar("", group.name, "w-9 h-9");
+
+            showMobileChat();
+            loadConversation(true);
+            if (pollingInterval) clearInterval(pollingInterval);
+            pollingInterval = setInterval(() => loadConversation(false), 6000);
+            renderUserList(allUsers);
+        }
+
+        function updatePinnedBanner(pinnedMsg) {
+            currentPinnedMessage = pinnedMsg || null;
+            const banner = document.getElementById("pinnedMessageBanner");
+            if (currentPinnedMessage) {
+                document.getElementById("pinnedMessageText").innerText = "📌 Pinned: " + String(currentPinnedMessage.text || "Attachment").slice(0, 90);
+                banner.classList.remove("hidden");
+            } else {
+                banner.classList.add("hidden");
+            }
+        }
+
+        async function togglePinMsg(messageId) {
+            const res = await runServer("togglePinMessage", { sessionToken, messageId, isGroup: Boolean(activeGroup) });
+            if (res && res.status === "success") {
+                showToast(res.isPinned ? "Message pinned." : "Message unpinned.");
+                loadConversation(true);
+            }
+        }
+
+        async function unpinBannerMessage() {
+            if (currentPinnedMessage) await togglePinMsg(currentPinnedMessage.messageId);
+        }
+
+        async function toggleStarMsg(messageId) {
+            const msg = allMessages.find(m => m.messageId === messageId);
+            const chatTarget = activeGroup ? activeGroup.name : (activeContact ? activeContact.effectiveName : "");
+            const res = await runServer("toggleStarMessage", {
+                sessionToken,
+                messageId,
+                chatTarget,
+                isGroup: Boolean(activeGroup),
+                textSnippet: msg ? (msg.text || "Attachment") : ""
+            });
+            if (res && res.status === "success") {
+                showToast(res.starred ? "Message starred ⭐" : "Removed from starred.");
+            }
+        }
+
+        async function openStarredModal() {
+            const res = await runServer("getStarredMessages", sessionToken);
+            if (!res || res.status !== "success") return showToast("Could not load starred messages.", true);
+            const html = res.items.length
+                ? ("<div class=\"max-h-64 overflow-y-auto divide-y divide-gray-700 text-xs\">" + (res.items.map(item => ("\n                    <div class=\"py-2\">\n                        <div class=\"font-semibold text-emerald-400\">" + (escapeHtml(item.chatTarget)) + "<\/div>\n                        <div class=\"text-gray-200 my-0.5\">" + (escapeHtml(item.textSnippet)) + "<\/div>\n                        <div class=\"text-[10px] text-gray-500\">" + (new Date(item.timestamp).toLocaleString()) + "<\/div>\n                    <\/div>")).join("")) + "<\/div>")
+                : ("<p class=\"text-xs text-gray-400\">No starred messages yet.<\/p>");
+            openActionModal("⭐ Starred Messages", html, null, false);
+        }
+
+        async function loadOlderMessages() {
+            if (!allMessages.length || (!activeContact && !activeGroup)) return;
+            const oldestTs = allMessages[0].timestamp;
+            const data = activeGroup
+                ? await runServer("getGroupConversation", sessionToken, activeGroup.groupId, "", 40, oldestTs)
+                : await runServer("getConversation", sessionToken, activeContact.email, "", 40, oldestTs);
+
+            if (data && data.status === "success" && data.messages.length) {
+                hasMoreMessages = Boolean(data.hasMore);
+                allMessages = data.messages.concat(allMessages);
+                renderMessages(allMessages, false);
+            } else {
+                hasMoreMessages = false;
+                renderMessages(allMessages, false);
+            }
+        }
+
+        async function loadConversation(forceFull = false) {
+            if (!currentUser || !sessionToken || (!activeContact && !activeGroup)) return;
+            if (isFetchingConversation && !forceFull) return;
+            const requestedTargetId = activeGroup ? activeGroup.groupId : activeContact.email;
+            isFetchingConversation = true;
+            try {
+                const syncParam = forceFull ? "" : lastSyncToken;
+                const data = activeGroup
+                    ? await runServer("getGroupConversation", sessionToken, activeGroup.groupId, syncParam, 40)
+                    : await runServer("getConversation", sessionToken, requestedTargetId, syncParam, 40);
+
+                const currentTargetId = activeGroup ? activeGroup.groupId : (activeContact ? activeContact.email : null);
+                if (currentTargetId !== requestedTargetId) return;
+                if (data && data.status === "unchanged") return;
+
+                if (data && data.status === "success") {
+                    lastSyncToken = data.lastSync || "";
+                    hasMoreMessages = Boolean(data.hasMore);
+                    updatePinnedBanner(data.pinnedMessage);
+                    const messages = Array.isArray(data.messages) ? data.messages : [];
+                    const renderKey = requestedTargetId + "|" + messages.map(m =>
+                        [m.messageId, m.text, m.mediaUrl, m.pollData, m.isRead, m.isEdited, m.isDeleted, m.reaction, m.isPinned].join("~")
+                    ).join("||");
+                    allMessages = messages;
+                    if (renderKey !== lastRenderedConversationKey) {
+                        lastRenderedConversationKey = renderKey;
+                        renderMessages(allMessages, true);
+                    }
+                }
+            } catch (err) {
+                console.warn("Could not load conversation:", err);
+            } finally {
+                isFetchingConversation = false;
+            }
+        }
+
+        function renderMessages(messages, scrollToBottom = true) {
+            const container = document.getElementById("chatMessages");
+            container.innerHTML = "";
+
+            if (hasMoreMessages) {
+                const btn = document.createElement("button");
+                btn.className = "mx-auto text-xs bg-gray-800 hover:bg-gray-700 text-emerald-400 px-3 py-1 rounded-full border border-gray-700";
+                btn.innerText = "↑ Load older messages";
+                btn.onclick = loadOlderMessages;
+                container.appendChild(btn);
+            }
+
+            const visibleMessages = messages.filter(msg => !msg.isDeleted);
+            if (visibleMessages.length === 0) {
+                container.innerHTML = ("<div class=\"m-auto text-gray-400 bg-gray-900\/75 px-4 py-2 rounded-full text-sm\">Chat ready. Say hello!<\/div>");
+                return;
+            }
+
+            visibleMessages.forEach(msg => {
+                const isMe = msg.senderEmail.toLowerCase() === currentUser.email.toLowerCase();
+                const bubble = document.createElement("div");
+                bubble.className = ("flex gap-2.5 max-w-[85%] md:max-w-md " + (isMe ? "ml-auto flex-row-reverse" : "mr-auto"));
+                
+                const senderAvatarUrl = isMe ? currentUser.avatarUrl : (activeGroup ? "" : activeContact.avatarUrl);
+                const senderName = isMe ? currentUser.displayName : (activeGroup ? msg.senderEmail : activeContact.effectiveName);
+                const avatarHtml = renderAvatar(senderAvatarUrl, senderName, "w-8 h-8");
+
+                const innerBubble = document.createElement("div");
+                innerBubble.className = ("px-3.5 py-2 rounded-xl text-sm relative group shadow " + (isMe ? "theme-bg text-white" : "bg-gray-800\/95 border border-gray-700 text-gray-200"));
+                
+                let contentHtml = "";
+                if (msg.pollData) {
+                    try {
+                        const poll = JSON.parse(msg.pollData);
+                        const votes = poll.votes || {};
+                        const totalVotes = Object.keys(votes).length;
+                        let optsHtml = "";
+                        poll.options.forEach((opt, idx) => {
+                            const count = Object.values(votes).filter(v => v === idx).length;
+                            const isSelected = votes[currentUser.email] === idx;
+                            optsHtml += ("<button onclick=\"votePoll('" + (escapeHtml(msg.messageId)) + "', " + (idx) + ")\" class=\"w-full text-left text-xs " + (isSelected ? "bg-emerald-900\/80 border border-emerald-400" : "bg-gray-900\/60") + " p-2 rounded hover:bg-gray-900 transition mt-1 flex justify-between\"><span>📊 " + (escapeHtml(opt)) + "<\/span><span class=\"font-bold\">" + (count) + "<\/span><\/button>");
+                        });
+                        contentHtml = ("<div class=\"font-bold mb-1\">📊 " + (escapeHtml(poll.question)) + "<\/div>" + (optsHtml) + "<div class=\"text-[9px] opacity-70 mt-1\">" + (totalVotes) + " total votes<\/div>");
+                    } catch (e) { contentHtml = "Poll error"; }
+                } else {
+                    if (msg.mediaUrl && msg.mediaUrl.trim() !== "") {
+                        if (msg.mediaUrl.indexOf("audio|") === 0) {
+                            const audioUrl = msg.mediaUrl.substring(6);
+                            contentHtml += ("<div class=\"mb-2\"><audio controls preload=\"metadata\" class=\"max-w-full\"><source src=\"" + (escapeHtml(audioUrl)) + "\"><\/audio><\/div>");
+                        } else if (msg.mediaUrl.indexOf("file|") === 0) {
+                            const parts = msg.mediaUrl.split("|");
+                            contentHtml += ("<div class=\"mb-2\"><a class=\"underline text-cyan-300 break-all\" target=\"_blank\" rel=\"noopener noreferrer\" href=\"" + (escapeHtml(parts[1] || "#")) + "\">📎 " + (escapeHtml(parts[2] || "Open attachment")) + "<\/a><\/div>");
+                        } else {
+                            contentHtml += ("<div class=\"mb-2\"><img src=\"" + (escapeHtml(msg.mediaUrl)) + "\" alt=\"Media\" class=\"rounded-lg max-h-48 object-cover\"><\/div>");
+                        }
+                    }
+                    contentHtml += ("<div class=\"break-words\">" + (parseMessageText(msg.text)) + "<\/div>");
+                }
+
+                if (msg.replyTo) {
+                    const parentMsg = allMessages.find(m => m.messageId === msg.replyTo);
+                    const snippet = parentMsg ? escapeHtml(String(parentMsg.text || "Attachment").slice(0, 45)) : "Original message";
+                    contentHtml = ("<div class=\"text-[10px] bg-black\/25 px-2 py-1 rounded mb-1 border-l-2 border-white\/60 truncate\">↪ " + (snippet) + "<\/div>") + contentHtml;
+                }
+                if (msg.forwardedFrom) contentHtml = ("<div class=\"text-[10px] opacity-75 mb-1\">↗ Forwarded<\/div>") + contentHtml;
+                if (msg.reaction) contentHtml += ("<div class=\"text-sm mt-1\">" + (escapeHtml(msg.reaction)) + "<\/div>");
+                if (msg.isEdited) contentHtml += (" <span class=\"text-[10px] opacity-70\">(edited)<\/span>");
+                if (activeGroup && !isMe) contentHtml = ("<div class=\"text-[10px] font-semibold opacity-80 mb-1\">" + (escapeHtml(msg.senderEmail)) + "<\/div>") + contentHtml;
+
+                const ownerControls = isMe && !msg.pollData
+                    ? ("<button onclick=\"openEditMessageModal('" + (escapeHtml(msg.messageId)) + "')\">Edit<\/button><button onclick=\"confirmDeleteMessage('" + (escapeHtml(msg.messageId)) + "')\" class=\"text-rose-200\">Delete<\/button>")
+                    : "";
+
+                const timeStr = msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+                const timeBadge = ("<span class=\"text-[9px] opacity-65\">" + (escapeHtml(timeStr)) + "<\/span>");
+                const readReceipt = (isMe && !activeGroup) ? ("<span class=\"text-[9px] opacity-70\">" + (msg.isRead ? "✓✓ Read" : "✓ Sent") + "<\/span>") : "";
+
+                const actions = ("\n                    <div class=\"flex gap-2 mt-1.5 pt-1 border-t border-white\/10 text-[10px] opacity-80 flex-wrap\">\n                        <button onclick=\"reactToMessage('" + (escapeHtml(msg.messageId)) + "','👍')\">👍<\/button>\n                        <button onclick=\"reactToMessage('" + (escapeHtml(msg.messageId)) + "','❤️')\">❤️<\/button>\n                        <button onclick=\"startReplyToMessage('" + (escapeHtml(msg.messageId)) + "')\">Reply<\/button>\n                        <button onclick=\"openForwardModal('" + (escapeHtml(msg.messageId)) + "')\">Forward<\/button>\n                        <button onclick=\"togglePinMsg('" + (escapeHtml(msg.messageId)) + "')\">" + (msg.isPinned ? "Unpin" : "Pin") + "<\/button>\n                        <button onclick=\"toggleStarMsg('" + (escapeHtml(msg.messageId)) + "')\">⭐<\/button>\n                        " + (ownerControls) + "\n                    <\/div>");
+
+                innerBubble.innerHTML = ("" + (contentHtml) + "<div class=\"mt-1 flex items-center justify-between gap-3\">" + (timeBadge) + (readReceipt) + "<\/div>" + (actions));
+                bubble.innerHTML = avatarHtml;
+                bubble.appendChild(innerBubble);
+                container.appendChild(bubble);
+            });
+            if (scrollToBottom) container.scrollTop = container.scrollHeight;
+        }
+
+        function filterMessages() {
+            const query = document.getElementById("msgSearchInput").value.toLowerCase();
+            const filtered = allMessages.filter(m => String(m.text || "").toLowerCase().includes(query));
+            renderMessages(filtered, true);
+        }
+
+        function startReplyToMessage(messageId) {
+            const original = allMessages.find(m => m.messageId === messageId);
+            if (!original) return;
+            activeReplyToId = messageId;
+            document.getElementById("replyBannerText").innerText = "Replying to: " + String(original.text || "Attachment").slice(0, 80);
+            document.getElementById("replyBanner").classList.remove("hidden");
+            document.getElementById("messageInput").focus();
+        }
+
+        function cancelReply() {
+            activeReplyToId = "";
+            document.getElementById("replyBanner").classList.add("hidden");
+            document.getElementById("replyBannerText").innerText = "";
+        }
+
+        function openEditMessageModal(messageId) {
+            const original = allMessages.find(m => m.messageId === messageId);
+            if (!original) return;
+            openActionModal("Edit Message", ("<textarea id=\"editMsgTextarea\" rows=\"3\" class=\"w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs focus:outline-none\">" + (escapeHtml(original.text)) + "<\/textarea>"), async () => {
+                const newText = document.getElementById("editMsgTextarea").value.trim();
+                if (!newText) return showToast("Message cannot be empty.", true);
+                const res = await runServer("editMessage", { sessionToken, messageId, newText });
+                if (res && res.status === "success") {
+                    closeActionModal();
+                    loadConversation(true);
+                    showToast("Message updated.");
+                } else {
+                    showToast((res && res.message) || "Edit failed.", true);
+                }
+            });
+        }
+
+        async function confirmDeleteMessage(messageId) {
+            openActionModal("Delete Message", ("<p class=\"text-xs text-gray-300\">Are you sure you want to delete this message for everyone?<\/p>"), async () => {
+                const res = await runServer("deleteMessage", { sessionToken, messageId });
+                if (res && res.status === "success") {
+                    closeActionModal();
+                    loadConversation(true);
+                    showToast("Message deleted.");
+                } else {
+                    showToast((res && res.message) || "Delete failed.", true);
+                }
+            });
+        }
+
+        function openForwardModal(messageId) {
+            const original = allMessages.find(m => m.messageId === messageId);
+            if (!original || !original.text) return showToast("Only text messages can be forwarded.", true);
+            openActionModal("Forward Message", ("<input type=\"email\" id=\"forwardTargetInput\" placeholder=\"Recipient email address...\" class=\"w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs focus:outline-none\">"), async () => {
+                const target = document.getElementById("forwardTargetInput").value.trim().toLowerCase();
+                if (!target) return showToast("Enter a recipient email.", true);
+                const res = await runServer("sendMessage", { sessionToken, recipientEmail: target, text: original.text, forwardedFrom: messageId });
+                if (res && res.status === "success") {
+                    closeActionModal();
+                    showToast("Message forwarded.");
+                } else {
+                    showToast((res && res.message) || "Forward failed.", true);
+                }
+            });
+        }
+
+        function setVoiceNoteStatus(message, visible = true) {
+            const status = document.getElementById("voiceNoteStatus");
+            status.textContent = message;
+            status.classList.toggle("hidden", !visible);
+        }
+
+        async function toggleVoiceRecording() {
+            const button = document.getElementById("voiceRecordBtn");
+            if (mediaRecorder && mediaRecorder.state === "recording") {
+                mediaRecorder.stop();
+                button.disabled = true;
+                button.textContent = "⏳";
+                return;
+            }
+            if (!currentUser || (!activeContact && !activeGroup)) {
+                return showToast("Select a chat before recording a voice note.", true);
+            }
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+                return showToast("Voice recording is not supported in this browser.", true);
+            }
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                recordedAudioChunks = [];
+                const candidates = ["audio\/webm;codecs=opus","audio\/webm","audio\/mp4"];
+                const mimeType = candidates.find(type => MediaRecorder.isTypeSupported(type)) || "";
+                mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+                mediaRecorder.ondataavailable = event => { if (event.data && event.data.size) recordedAudioChunks.push(event.data); };
+                mediaRecorder.onerror = event => {
+                    setVoiceNoteStatus("Recording failed: " + ((event.error && event.error.message) || "unknown error"));
+                    stream.getTracks().forEach(track => track.stop());
+                    button.disabled = false;
+                    button.textContent = "🎙️";
+                };
+                mediaRecorder.onstop = async () => {
+                    clearTimeout(voiceRecordingTimer);
+                    stream.getTracks().forEach(track => track.stop());
+                    button.disabled = false;
+                    button.textContent = "🎙️";
+                    const blob = new Blob(recordedAudioChunks, { type: mediaRecorder.mimeType || "audio\/webm" });
+                    recordedAudioChunks = [];
+                    if (!blob.size) return setVoiceNoteStatus("No audio was captured. Try again.");
+                    if (blob.size > 3500000) return setVoiceNoteStatus("Voice note is too large. Keep recordings shorter than 90 seconds.");
+                    await uploadAndSendVoiceNote(blob);
+                };
+                mediaRecorder.start(500);
+                button.textContent = "⏹️";
+                button.title = "Stop recording";
+                setVoiceNoteStatus("Recording… press ⏹️ to stop (maximum 90 seconds).");
+                voiceRecordingTimer = setTimeout(() => {
+                    if (mediaRecorder && mediaRecorder.state === "recording") mediaRecorder.stop();
+                }, MAX_VOICE_NOTE_SECONDS * 1000);
+            } catch (error) {
+                showToast("Microphone permission is required to record a voice note.", true);
+            }
+        }
+
+        async function uploadAndSendVoiceNote(blob) {
+            const button = document.getElementById("voiceRecordBtn");
+            button.disabled = true;
+            setVoiceNoteStatus("Uploading voice note…");
+            try {
+                const base64 = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+                    reader.onerror = () => reject(new Error("Could not read the recording."));
+                    reader.readAsDataURL(blob);
+                });
+                const payload = { sessionToken, base64, mimeType: blob.type || "audio\/webm" };
+                if (activeGroup) payload.groupId = activeGroup.groupId;
+                else payload.recipientEmail = activeContact.email;
+
+                const upload = await runServer("uploadVoiceNote", payload);
+                if (!upload || upload.status !== "success" || !upload.url) {
+                    throw new Error((upload && upload.message) || "Voice note upload failed.");
+                }
+
+                const sent = activeGroup
+                    ? await runServer("sendGroupMessage", { sessionToken, groupId: activeGroup.groupId, text: "🎤 Voice note", mediaUrl: "audio|" + upload.url, replyTo: activeReplyToId })
+                    : await runServer("sendMessage", {
+                        sessionToken,
+                        recipientEmail: activeContact.email,
+                        text: "🎤 Voice note",
+                        mediaUrl: "audio|" + upload.url,
+                        replyTo: activeReplyToId,
+                        expiresAt: (Number(document.getElementById("messageExpiry").value || 0) ? new Date(Date.now() + Number(document.getElementById("messageExpiry").value)).toISOString() : "")
+                    });
+                if (!sent || sent.status !== "success") throw new Error((sent && sent.message) || "Voice note message was not saved.");
+                cancelReply();
+                setVoiceNoteStatus("Voice note sent.");
+                await loadConversation(true);
+            } catch (error) {
+                setVoiceNoteStatus("Could not send voice note: " + (error.message || error));
+            } finally {
+                button.disabled = false;
+                button.textContent = "🎙️";
+            }
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById("messageInput");
+            const sendBtn = document.getElementById("sendBtn");
+            const text = input.value.trim();
+            if (!text || !currentUser || (!activeContact && !activeGroup) || sendBtn.disabled) return;
+            if (typingActive && activeContact) {
+                typingActive = false;
+                clearTimeout(typingSendTimer);
+                runServer("setTyping", { sessionToken, partnerEmail: activeContact.email, isTyping: false }).catch(() => {});
+            }
+            const expiryMs = Number(document.getElementById("messageExpiry").value || 0);
+            const expiresAt = expiryMs ? new Date(Date.now() + expiryMs).toISOString() : "";
+            sendBtn.disabled = true; sendBtn.innerText = "Sending...";
+            try {
+                const result = activeGroup
+                    ? await runServer("sendGroupMessage", { sessionToken, groupId: activeGroup.groupId, text, replyTo: activeReplyToId })
+                    : await runServer("sendMessage", { sessionToken, recipientEmail: activeContact.email, text, replyTo: activeReplyToId, expiresAt });
+                if (!result || result.status !== "success") throw new Error((result && result.message) || "Message was not sent.");
+                input.value = ""; cancelReply(); await loadConversation(true);
+            } catch (err) { showToast("Message could not be sent: " + (err.message || err), true); }
+            finally { sendBtn.disabled = false; sendBtn.innerText = "Send"; input.focus(); }
+        }
+
+        const ECHAT_EMOJIS = ["😀","😃","😄","😁","😆","😅","😂","🤣","😊","😇","🙂","🙃","😉","😍","🥰","😘","😎","🤔","😭","😢","😡","🤗","🙏","👏","👍","👎","👌","✌️","🤝","💪","🔥","❤️","🧡","💛","💚","💙","💜","🖤","🤍","💯","✨","🎉","🎊","🚀","🌍","☀️","🌙","⭐","⚡","🍕","🍔","☕","🎮","⚽","🏆","🐱","🐶"];
+        function toggleEmojiPicker() {
+            const picker = document.getElementById("emojiPicker");
+            picker.classList.toggle("hidden");
+            if (!picker.classList.contains("hidden") && !document.getElementById("emojiGrid").children.length) {
+                document.getElementById("emojiGrid").innerHTML = ECHAT_EMOJIS.map(e => ("<button type=\"button\" class=\"text-xl hover:bg-gray-700 rounded p-1\" onclick=\"insertChatEmoji('" + (e) + "')\" aria-label=\"Insert " + (e) + "\">" + (e) + "<\/button>")).join("");
+            }
+        }
+        function insertChatEmoji(emoji) {
+            const input = document.getElementById("messageInput");
+            input.value += emoji; input.focus();
+            document.getElementById("emojiPicker").classList.add("hidden");
+        }
+
+        function openPollModal() {
+            if (activeGroup) return showToast("Polls are only available in one-to-one chats.", true);
+            document.getElementById("pollModal").classList.remove("hidden");
+        }
+        function closePollModal() { document.getElementById("pollModal").classList.add("hidden"); }
+        async function submitPoll() {
+            if (activeGroup) return;
+            const question = document.getElementById("pollQuestion").value.trim();
+            const opt1 = document.getElementById("pollOpt1").value.trim();
+            const opt2 = document.getElementById("pollOpt2").value.trim();
+            if (!question || !opt1 || !opt2) return showToast("Fill out all poll fields.", true);
+
+            const pollData = JSON.stringify({ question, options: [opt1, opt2], votes: {} });
+            closePollModal();
+            document.getElementById("pollQuestion").value = "";
+            document.getElementById("pollOpt1").value = "";
+            document.getElementById("pollOpt2").value = "";
+            await runServer("sendMessage", { sessionToken, recipientEmail: activeContact.email, text: "📊 Poll: " + question, pollData });
+            loadConversation(true);
+        }
+
+        async function votePoll(messageId, optionIndex) {
+            await runServer("votePoll", { sessionToken, messageId, optionIndex });
+            loadConversation(true);
+        }
+
+        function openGalleryDrawer() {
+            const drawer = document.getElementById("galleryDrawer");
+            const grid = document.getElementById("galleryGrid");
+            grid.innerHTML = "";
+            let count = 0;
+            allMessages.forEach(m => {
+                if (m.isDeleted || !m.mediaUrl) return;
+                if (/^https?:\x2F\x2F/i.test(m.mediaUrl)) {
+                    count++;
+                    const img = document.createElement("img");
+                    img.src = m.mediaUrl;
+                    img.alt = "Shared media";
+                    img.loading = "lazy";
+                    img.className = "w-full h-28 object-cover rounded-lg border border-gray-700";
+                    grid.appendChild(img);
+                } else if (m.mediaUrl.indexOf("file|") === 0) {
+                    count++;
+                    const parts = m.mediaUrl.split("|");
+                    const link = document.createElement("a");
+                    link.href = parts[1] || "#";
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+                    link.className = "block p-2.5 bg-gray-900 rounded-lg border border-gray-700 text-xs text-cyan-300 underline truncate";
+                    link.textContent = "📎 " + (parts[2] || "Attachment");
+                    grid.appendChild(link);
+                } else if (m.mediaUrl.indexOf("audio|") === 0) {
+                    count++;
+                    const wrap = document.createElement("div");
+                    wrap.className = "p-2 bg-gray-900 rounded-lg border border-gray-700";
+                    wrap.innerHTML = ("<div class=\"text-[10px] text-gray-400 mb-1\">🎙️ Voice Note<\/div><audio controls preload=\"metadata\" class=\"w-full h-8\"><source src=\"" + (escapeHtml(m.mediaUrl.substring(6))) + "\"><\/audio>");
+                    grid.appendChild(wrap);
+                }
+            });
+            if (count === 0) {
+                grid.innerHTML = ("<div class=\"text-xs text-gray-500 text-center py-6\">No media or files shared in this chat yet.<\/div>");
+            }
+            drawer.classList.remove("hidden");
+        }
+        function closeGalleryDrawer() { document.getElementById("galleryDrawer").classList.add("hidden"); }
+
+        async function exportTranscript() {
+            const targetId = activeGroup ? activeGroup.groupId : (activeContact ? activeContact.email : "");
+            const targetName = activeGroup ? activeGroup.name : (activeContact ? activeContact.effectiveName : "chat");
+            if (!targetId) return;
+            const data = await runServer("exportTranscript", sessionToken, targetId, Boolean(activeGroup));
+            if (data.status === "success") {
+                const blob = new Blob([data.transcript], { type: "text\/plain" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = ("chat-e-" + (targetName) + "-transcript.txt");
+                a.click();
+            }
+        }
+
+        async function togglePinChat() {
+            if (!activeContact) return;
+            activeContact.isPinned = !activeContact.isPinned;
+            await runServer("togglePin", { sessionToken, contactEmail: activeContact.email, isPinned: activeContact.isPinned });
+            document.getElementById("pinBtn").innerText = activeContact.isPinned ? "📌 Unpin" : "📌 Pin";
+            loadUsers();
+        }
+
+        async function toggleBlockChat() {
+            if (!activeContact) return;
+            activeContact.isBlocked = !activeContact.isBlocked;
+            await runServer("toggleBlock", { sessionToken, contactEmail: activeContact.email, isBlocked: activeContact.isBlocked });
+            document.getElementById("blockBtn").innerText = activeContact.isBlocked ? "Unblock" : "Block";
+            showToast(activeContact.isBlocked ? "Contact blocked." : "Contact unblocked.");
+        }
+
+        function sendTypingSignal() {
+            if (!activeContact || !currentUser || !sessionToken) return;
+            clearTimeout(typingSendTimer);
+            const partnerEmail = activeContact.email;
+            if (!typingActive) {
+                typingActive = true;
+                runServer("setTyping", { sessionToken, partnerEmail, isTyping: true }).catch(() => {});
+            }
+            typingSendTimer = setTimeout(() => {
+                typingActive = false;
+                runServer("setTyping", { sessionToken, partnerEmail, isTyping: false }).catch(() => {});
+            }, 1800);
+        }
+
+        async function checkTyping() {
+            if (!activeContact || !sessionToken) return;
+            try {
+                const data = await runServer("getTyping", sessionToken, activeContact.email);
+                const ind = document.getElementById("typingIndicator");
+                if (data.isTyping) ind.classList.remove("hidden");
+                else ind.classList.add("hidden");
+            } catch (e) {}
+        }
+
+        function startCallDurationTimer() {
+            if (callDurationInterval) return;
+            callStartedAt = Date.now();
+            const update = () => {
+                const seconds = Math.floor((Date.now() - callStartedAt) / 1000);
+                const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
+                const ss = String(seconds % 60).padStart(2, "0");
+                document.getElementById("callStatusText").innerText = ("Call connected · " + (mm) + ":" + (ss));
+            };
+            update();
+            callDurationInterval = setInterval(update, 1000);
+        }
+
+        function toggleSpeaker() {
+            const audio = document.getElementById("remoteAudio");
+            audio.muted = !audio.muted;
+            document.getElementById("speakerBtn").innerText = audio.muted ? "🔇 Speaker Off" : "🔊 Speaker";
+        }
+
+        async function switchCamera() {
+            if (!localStream || !peerConnection) return;
+            const currentTrack = localStream.getVideoTracks()[0];
+            if (!currentTrack) return showToast("Camera switching is only available during video calls.", true);
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const cameras = devices.filter(d => d.kind === "videoinput");
+                if (cameras.length < 2) return showToast("No second camera was found.", true);
+                const currentId = currentTrack.getSettings().deviceId;
+                const next = cameras.find(d => d.deviceId !== currentId) || cameras[0];
+                const stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: next.deviceId } }, audio: false });
+                const newTrack = stream.getVideoTracks()[0];
+                const sender = peerConnection.getSenders().find(x => x.track && x.track.kind === "video");
+                if (sender) await sender.replaceTrack(newTrack);
+                localStream.removeTrack(currentTrack);
+                currentTrack.stop();
+                localStream.addTrack(newTrack);
+                document.getElementById("localVideo").srcObject = localStream;
+            } catch (err) { showToast("Could not switch camera: " + err.message, true); }
+        }
+
+        async function enableNotifications() {
+            if (!("Notification" in window)) return showToast("This browser does not support notifications.", true);
+            const permission = await Notification.requestPermission();
+            showToast(permission === "granted" ? "Notifications enabled while Chat-E is open." : "Notifications were not enabled.");
+        }
+
+        async function heartbeat() {
+            if (currentUser && sessionToken) {
+                try { await runServer("heartbeat", sessionToken); } catch (e) {}
+            }
+        }
+
+        async function uploadAndSendFile(event) {
+            const file = event.target.files && event.target.files[0];
+            event.target.value = "";
+            if (!file || (!activeContact && !activeGroup)) return showToast("Choose a chat before attaching a file.", true);
+            if (file.size > 4500000) return showToast("File is too large. Maximum size is 4.5 MB.", true);
+            showToast("Uploading file...");
+            try {
+                const base64 = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+                    reader.onerror = () => reject(new Error("Could not read file."));
+                    reader.readAsDataURL(file);
+                });
+                const payload = { sessionToken, fileName: file.name, mimeType: file.type || "application\/octet-stream", base64 };
+                if (activeGroup) payload.groupId = activeGroup.groupId;
+                else payload.recipientEmail = activeContact.email;
+
+                const uploaded = await runServer("uploadChatFile", payload);
+                if (!uploaded || uploaded.status !== "success") throw new Error((uploaded && uploaded.message) || "Upload failed.");
+
+                const sent = activeGroup
+                    ? await runServer("sendGroupMessage", { sessionToken, groupId: activeGroup.groupId, text: "Shared a file: " + file.name, mediaUrl: "file|" + uploaded.url + "|" + uploaded.fileName, replyTo: activeReplyToId })
+                    : await runServer("sendMessage", {
+                        sessionToken,
+                        recipientEmail: activeContact.email,
+                        text: "Shared a file: " + file.name,
+                        mediaUrl: "file|" + uploaded.url + "|" + uploaded.fileName,
+                        replyTo: activeReplyToId,
+                        expiresAt: (Number(document.getElementById("messageExpiry").value || 0) ? new Date(Date.now() + Number(document.getElementById("messageExpiry").value)).toISOString() : "")
+                    });
+                if (!sent || sent.status !== "success") throw new Error("File uploaded but message could not be saved.");
+                cancelReply();
+                showToast("File sent.");
+                await loadConversation(true);
+            } catch (err) {
+                showToast("Attachment failed: " + err.message, true);
+            }
+        }
+
+        async function reactToMessage(messageId, reaction) {
+            const result = await runServer("reactMessage", { sessionToken, messageId, reaction });
+            if (result && result.status === "success") loadConversation(true);
+        }
+
+        function openReportModal() {
+            if (!activeContact) return;
+            openActionModal(("Report " + (activeContact.effectiveName)), ("\n                <select id=\"reportReasonSelect\" class=\"w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs\">\n                    <option value=\"spam\">Spam<\/option>\n                    <option value=\"harassment\">Harassment<\/option>\n                    <option value=\"impersonation\">Impersonation<\/option>\n                    <option value=\"other\">Other<\/option>\n                <\/select>\n                <textarea id=\"reportDetailsInput\" rows=\"3\" placeholder=\"Additional details (optional)...\" class=\"w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs focus:outline-none\"><\/textarea>\n            "), async () => {
+                const reason = document.getElementById("reportReasonSelect").value;
+                const details = document.getElementById("reportDetailsInput").value.trim();
+                const res = await runServer("reportUser", { sessionToken, reportedEmail: activeContact.email, reason, details });
+                closeActionModal();
+                showToast((res && res.message) || "Report submitted.");
+            });
+        }
+
+        async function showCallHistory() {
+            const result = await runServer("getCallHistory", sessionToken);
+            if (!result || result.status !== "success") return showToast("Could not load call history.", true);
+            const html = result.calls.length
+                ? ("<div class=\"max-h-60 overflow-y-auto divide-y divide-gray-700 text-xs\">" + (result.calls.slice(0, 20).map(c => {
+                    const dir = c.callerEmail === currentUser.email ? ("Outgoing → " + (escapeHtml(c.recipientEmail))) : ("Incoming ← " + (escapeHtml(c.callerEmail)));
+                    return ("<div class=\"py-2\"><div class=\"font-semibold\">" + (c.callType === "video" ? "📹" : "📞") + " " + (dir) + "<\/div><div class=\"text-[10px] text-gray-400\">" + (escapeHtml(c.status)) + " · " + (escapeHtml(c.startedAt)) + "<\/div><\/div>");
+                }).join("")) + "<\/div>")
+                : ("<p class=\"text-xs text-gray-400\">No calls recorded yet.<\/p>");
+            openActionModal("Call History", html, null, false);
+        }
+
+        async function showAdminDashboard() {
+            const result = await runServer("getAdminDashboard", sessionToken);
+            if (!result || result.status !== "success") return showToast((result && result.message) || "Admin access unavailable.", true);
+            openActionModal("Chat-E Admin Dashboard", ("\n                <div class=\"grid grid-cols-3 gap-2 text-center text-xs\">\n                    <div class=\"bg-gray-900 p-3 rounded-lg\"><div class=\"text-lg font-bold theme-text\">" + (result.users) + "<\/div><div class=\"text-gray-400\">Users<\/div><\/div>\n                    <div class=\"bg-gray-900 p-3 rounded-lg\"><div class=\"text-lg font-bold theme-text\">" + (result.messages) + "<\/div><div class=\"text-gray-400\">Messages<\/div><\/div>\n                    <div class=\"bg-gray-900 p-3 rounded-lg\"><div class=\"text-lg font-bold text-amber-400\">" + (result.openReports) + "<\/div><div class=\"text-gray-400\">Reports<\/div><\/div>\n                <\/div>\n            "), null, false);
+        }
+
+        async function handleProfileAvatarChange(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            try {
+                pendingProfileAvatarBase64 = await compressImageFile(file, 140, 0.68);
+                const previewWrap = document.getElementById("profileModalAvatarPreview");
+                if (previewWrap) previewWrap.innerHTML = renderAvatar(pendingProfileAvatarBase64, currentUser.displayName, "w-16 h-16");
+            } catch (err) { showToast(err.message, true); }
+        }
+
+        function removeProfileAvatar() {
+            pendingProfileAvatarBase64 = "";
+            const previewWrap = document.getElementById("profileModalAvatarPreview");
+            if (previewWrap) previewWrap.innerHTML = renderAvatar("", currentUser.displayName, "w-16 h-16");
+        }
+
+        function openProfileModal() {
+            pendingProfileAvatarBase64 = null;
+            openActionModal("Edit My Profile", ("\n                <div class=\"flex flex-col items-center gap-2 pb-2 border-b border-gray-700\">\n                    <div id=\"profileModalAvatarPreview\">" + (renderAvatar(currentUser.avatarUrl, currentUser.displayName, "w-16 h-16")) + "<\/div>\n                    <div class=\"flex gap-2\">\n                        <label class=\"cursor-pointer theme-bg text-white text-xs font-semibold px-3 py-1.5 rounded-lg\">\n                            📷 Change Photo\n                            <input type=\"file\" accept=\"image\/\x2A\" class=\"hidden\" onchange=\"handleProfileAvatarChange(event)\">\n                        <\/label>\n                        <button type=\"button\" onclick=\"removeProfileAvatar()\" class=\"bg-gray-700 hover:bg-gray-600 text-xs px-3 py-1.5 rounded-lg\">Remove<\/button>\n                    <\/div>\n                <\/div>\n                <div>\n                    <label class=\"text-[10px] text-gray-400 block mb-1\">Display Name<\/label>\n                    <input type=\"text\" id=\"editProfileName\" value=\"" + (escapeHtml(currentUser.displayName)) + "\" placeholder=\"Display Name\" class=\"w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs focus:outline-none\">\n                <\/div>\n                <div>\n                    <label class=\"text-[10px] text-gray-400 block mb-1\">Status Bio<\/label>\n                    <input type=\"text\" id=\"editProfileBio\" value=\"" + (escapeHtml(currentUser.bio || "Available")) + "\" placeholder=\"Status Bio\" class=\"w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs focus:outline-none\">\n                <\/div>\n            "), async () => {
+                const displayName = document.getElementById("editProfileName").value.trim();
+                const bio = document.getElementById("editProfileBio").value.trim();
+                if (!displayName) return showToast("Display name is required.", true);
+
+                const payload = { sessionToken, displayName, bio };
+                if (pendingProfileAvatarBase64 !== null) payload.avatarUrl = pendingProfileAvatarBase64;
+
+                const res = await runServer("updateProfile", payload);
+                if (res && res.status === "success") {
+                    currentUser.displayName = (res.user && res.user.displayName) || displayName;
+                    currentUser.bio = (res.user && res.user.bio) || bio;
+                    if (pendingProfileAvatarBase64 !== null) {
+                        currentUser.avatarUrl = (res.user && res.user.avatarUrl !== undefined)
+                            ? res.user.avatarUrl
+                            : pendingProfileAvatarBase64;
+                    }
+                    document.getElementById("currentUserDisplay").innerText = currentUser.displayName;
+                    document.getElementById("currentUserBio").innerText = currentUser.bio;
+                    document.getElementById("currentUserAvatarContainer").innerHTML = renderAvatar(currentUser.avatarUrl, currentUser.displayName, "w-9 h-9");
+                    closeActionModal();
+                    await loadUsers();
+                    showToast("Profile updated.");
+                } else {
+                    showToast((res && res.message) || "Could not update profile.", true);
+                }
+            });
+        }
+
+        function handleKeyPress(event) {
+            if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                sendMessage();
+            }
+        }
+
+        function toggleAppearance() {
+            lightMode = !lightMode;
+            document.body.classList.toggle("light-mode", lightMode);
+            document.getElementById("appearanceBtn").innerText = lightMode ? "🌙" : "☀️";
+            try { localStorage.setItem("echat_light_mode", lightMode ? "1" : "0"); } catch (e) {}
+        }
+
+        window.addEventListener("DOMContentLoaded", async () => {
+            switchAuthMode("login");
+            try {
+                const savedTheme = localStorage.getItem("chat_e_theme");
+                if (savedTheme) applyTheme(savedTheme);
+                if (localStorage.getItem("echat_light_mode") === "1") toggleAppearance();
+                
+                const savedToken = localStorage.getItem("echat_session_token");
+                if (savedToken) {
+                    localStorage.removeItem("echat_session_token");
+                    runServer("logoutUser", { sessionToken: savedToken }).catch(() => {});
+                }
+            } catch (e) {}
+        });
+    </script>
+</body>
+</html>
