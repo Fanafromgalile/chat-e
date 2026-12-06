@@ -218,45 +218,58 @@
 
         function runServer(fnName, ...args) {
             return new Promise((resolve, reject) => {
-                if (!window.google || !google.script || !google.script.run) {
-                    reject(new Error("Google Apps Script connection is unavailable. Open the deployed web-app URL (ending in \/exec)."));
-                    return;
-                }
-
                 let settled = false;
                 const timer = setTimeout(() => {
                     if (!settled) {
                         settled = true;
                         reject(new Error("Request timed out. Please check your connection and try again."));
                     }
-                }, 25000);
+                }, 30000);
 
-                const runner = google.script.run
-                    .withSuccessHandler(res => {
-                        if (settled) return;
-                        settled = true;
-                        clearTimeout(timer);
-                        resolve(res);
-                    })
-                    .withFailureHandler(error => {
-                        if (settled) return;
-                        settled = true;
-                        clearTimeout(timer);
-                        const message = error && error.message ? error.message : String(error || "Unknown Apps Script error");
-                        reject(new Error(message));
-                    });
-
-                try {
-                    if (typeof runner[fnName] === "function") {
-                        runner[fnName](...args);
-                    } else {
-                        clearTimeout(timer);
-                        reject(new Error("No client connection is configured for backend function: " + fnName));
-                    }
-                } catch (error) {
+                const finish = (callback, value) => {
+                    if (settled) return;
+                    settled = true;
                     clearTimeout(timer);
-                    reject(error);
+                    callback(value);
+                };
+
+                // Apps Script-hosted version: preserve the existing google.script.run path.
+                if (window.google && window.google.script && window.google.script.run) {
+                    try {
+                        const runner = google.script.run
+                            .withSuccessHandler(res => finish(resolve, res))
+                            .withFailureHandler(error => {
+                                const message = error && error.message ? error.message : String(error || "Unknown Apps Script error");
+                                finish(reject, new Error(message));
+                            });
+                        if (typeof runner[fnName] !== "function") {
+                            finish(reject, new Error("No Apps Script backend function: " + fnName));
+                            return;
+                        }
+                        runner[fnName](...args);
+                    } catch (error) {
+                        finish(reject, error);
+                    }
+                    return;
                 }
+
+                // Vercel-hosted version: call the same-origin serverless bridge.
+                fetch("/api/chat", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ functionName: fnName, args: args })
+                })
+                    .then(async response => {
+                        const payload = await response.json().catch(() => null);
+                        if (!response.ok) {
+                            throw new Error((payload && payload.message) || "Chat-E server connection failed (HTTP " + response.status + ").");
+                        }
+                        if (!payload) throw new Error("The server returned an invalid response.");
+                        if (payload.status === "error") throw new Error(payload.message || "Backend request failed.");
+                        return payload;
+                    })
+                    .then(result => finish(resolve, result))
+                    .catch(error => finish(reject, error));
             });
         }
 
