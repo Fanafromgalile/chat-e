@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
     <title>Chat-E</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         *, *::before, *::after { box-sizing: border-box; }
         :root {
@@ -213,6 +214,8 @@
         };
 
         let currentTheme = "emerald";
+        let authThemeSelectionMade = false;
+        let activeWallpaper = "wp-default";
         let uploadedAvatarBase64 = "";
         let sessionToken = "";
 
@@ -273,7 +276,8 @@
             });
         }
 
-        function applyTheme(themeNameOrHex) {
+        function applyTheme(themeNameOrHex, persistToAccount = true) {
+            if (!currentUser) authThemeSelectionMade = true;
             let t = themes[themeNameOrHex];
             if (!t) {
                 const hex = String(themeNameOrHex || "").trim();
@@ -292,7 +296,7 @@
                 mark.style.boxShadow = ("0 10px 24px " + (t.primary) + "44, inset 0 1px 0 rgba(255,255,255,.28)");
             });
             try { localStorage.setItem("chat_e_theme", themeNameOrHex); } catch (e) {}
-            if (typeof currentUser !== "undefined" && currentUser && sessionToken) {
+            if (persistToAccount && typeof currentUser !== "undefined" && currentUser && sessionToken) {
                 runServer("setTheme", { sessionToken, theme: themeNameOrHex }).catch(() => {});
             }
         }
@@ -362,6 +366,14 @@
                                 <span class="text-xs text-emerald-400">Image ready!</span>
                             </div>
                             <input type="text" id="bioInput" placeholder="A little about you (optional)" class="w-full focus:outline-none">
+                            <div class="text-left">
+                                <label for="registerMfaMethod" class="text-[10px] text-gray-400 block mb-1">Choose your sign-in verification method</label>
+                                <select id="registerMfaMethod" required class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-xs text-gray-100">
+                                    <option value="EMAIL">Email verification</option>
+                                    <option value="AUTHENTICATOR">Google Authenticator (set up after sign-up)</option>
+                                </select>
+                                <p class="text-[10px] text-gray-500 mt-1">You can change this later in Profile settings.</p>
+                            </div>
                         </div>
 
                         <div id="forgotFields" class="hidden w-full mb-2.5">
@@ -548,7 +560,7 @@
     </div>
 
     <!-- OTP VERIFICATION MODAL -->
-    <div id="otpModal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center z-50 px-4">
+    <div id="otpModal" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center z-[80] px-4">
         <div class="bg-gray-800 p-6 rounded-xl w-full max-w-xs border border-gray-700 text-center">
             <h3 id="otpModalTitle" class="font-bold mb-2 text-emerald-400">Verify Your Email</h3>
             <p id="otpModalDesc" class="text-xs text-gray-400 mb-4">Enter the 6-digit code sent to your email.</p>
@@ -556,6 +568,23 @@
             <div class="flex justify-end gap-2">
                 <button onclick="closeOtpModal(false)" class="px-4 py-1.5 bg-gray-700 rounded-lg text-sm">Cancel</button>
                 <button onclick="closeOtpModal(true)" class="px-4 py-1.5 theme-bg rounded-lg text-sm font-semibold text-white">Verify</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- GOOGLE AUTHENTICATOR SETUP MODAL -->
+    <div id="authenticatorModal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center z-[80] px-4">
+        <div class="bg-gray-800 p-6 rounded-2xl w-full max-w-sm border border-gray-700 text-center shadow-2xl">
+            <h3 class="font-bold text-emerald-400 mb-2">Set up Google Authenticator</h3>
+            <p class="text-xs text-gray-300 mb-3">Scan this QR code in Google Authenticator, then enter the six-digit code shown in the app.</p>
+            <div id="authenticatorQr" class="mx-auto flex justify-center bg-white rounded-xl p-3 min-h-48 items-center"></div>
+            <p class="text-[10px] text-gray-400 mt-3 mb-1">Can't scan? Enter this key manually in Google Authenticator:</p>
+            <code id="authenticatorSecretText" class="block break-all text-xs text-emerald-300 bg-gray-900 rounded-lg p-2 select-all"></code>
+            <input type="text" id="authenticatorSetupCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit authenticator code" class="w-full mt-3 text-center tracking-widest bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none">
+            <div id="authenticatorSetupError" class="hidden text-xs text-rose-300 mt-2"></div>
+            <div class="flex justify-center gap-2 mt-4">
+                <button type="button" onclick="cancelAuthenticatorSetup()" class="px-4 py-2 bg-gray-700 rounded-lg text-sm">Cancel</button>
+                <button type="button" onclick="confirmAuthenticatorSetup()" class="px-4 py-2 theme-bg rounded-lg text-sm font-semibold text-white">Verify & Enable</button>
             </div>
         </div>
     </div>
@@ -669,6 +698,7 @@
         let pendingProfileAvatarBase64 = null;
 
         let isFetchingConversation = false;
+        let isLoadingUsers = false;
         let isCheckingCalls = false;
         let lastRenderedConversationKey = "";
         let typingActive = false;
@@ -862,40 +892,149 @@
 
         function openWallpaperModal() { document.getElementById("wallpaperModal").classList.remove("hidden"); }
         function closeWallpaperModal() { document.getElementById("wallpaperModal").classList.add("hidden"); }
-        function applyChatWallpaper(value) {
+
+        function renderChatWallpaper(value) {
+            value = value || "wp-default";
+            activeWallpaper = value;
             const box = document.getElementById("chatMessages");
+            if (!box) return;
+
             box.classList.remove("wp-default", "wp-midnight", "wp-emerald-glow", "wp-aurora", "wp-dots");
             box.style.backgroundImage = "";
+            box.style.backgroundColor = "#111827";
+            box.style.backgroundSize = "cover";
+            box.style.backgroundPosition = "center center";
+            box.style.backgroundRepeat = "no-repeat";
 
-            if (value && value.startsWith("wp-")) {
+            const presets = ["wp-default", "wp-midnight", "wp-emerald-glow", "wp-aurora", "wp-dots"];
+            if (presets.includes(value)) {
                 box.classList.add(value);
-            } else if (value) {
-                box.style.backgroundImage = ("linear-gradient(rgba(17, 24, 39, 0.72), rgba(17, 24, 39, 0.72)), url(\"" + (value) + "\")");
+                return;
+            }
+
+            // Only accept our own data-image previews or HTTPS URLs returned by the backend.
+            if (/^(https:\/\/|data:image\/(?:jpeg|png|webp);base64,)/i.test(value)) {
+                const safeImageUrl = value.replace(/["\\\r\n]/g, "");
+                box.style.backgroundImage = 'linear-gradient(rgba(17, 24, 39, 0.40), rgba(17, 24, 39, 0.40)), url("' + safeImageUrl + '")';
             } else {
                 box.classList.add("wp-default");
+                activeWallpaper = "wp-default";
+            }
+        }
+
+        async function applyChatWallpaper(value) {
+            value = value || "wp-default";
+            const previewValue = value;
+            const isLocalImage = /^data:image\/(jpeg|png|webp);base64,/i.test(value);
+            renderChatWallpaper(previewValue);
+
+            if (!currentUser || !sessionToken) {
+                try { localStorage.setItem("echat_wp_preview", previewValue); } catch (e) {}
+                showToast("Wallpaper preview applied. Sign in to save it across browsers.");
+                return;
             }
 
-            if (currentUser) {
-                try { localStorage.setItem("echat_wp_" + currentUser.email, value || "wp-default"); } catch (e) {}
+            try {
+                const result = await runServer("setWallpaper", { sessionToken, wallpaper: value });
+                if (!result || result.status !== "success" || !result.wallpaper) {
+                    throw new Error((result && result.message) || "Wallpaper could not be saved.");
+                }
+
+                const savedValue = result.wallpaper;
+                if (/^https:\/\//i.test(savedValue)) {
+                    const loaded = await preloadWallpaperImage(savedValue);
+                    if (loaded) {
+                        renderChatWallpaper(savedValue);
+                        try { localStorage.setItem("echat_wp_" + currentUser.email, savedValue); } catch (e) {}
+                        showToast("Wallpaper saved to your account and synced.");
+                    } else {
+                        // Keep the local preview visible if Drive's public thumbnail is slow or unavailable.
+                        renderChatWallpaper(previewValue);
+                        try { localStorage.setItem("echat_wp_" + currentUser.email, previewValue); } catch (e) {}
+                        showToast("Wallpaper saved, but its shared preview could not load. It remains visible in this browser.", true);
+                    }
+                } else {
+                    renderChatWallpaper(savedValue);
+                    try { localStorage.setItem("echat_wp_" + currentUser.email, savedValue); } catch (e) {}
+                    showToast("Wallpaper saved to your account and synced.");
+                }
+            } catch (err) {
+                // Do not clear the preview when persistence fails; explain that it is local only.
+                renderChatWallpaper(previewValue);
+                try { localStorage.setItem("echat_wp_" + currentUser.email, previewValue); } catch (e) {}
+                showToast((err.message || "Wallpaper could not be saved.") + " Your preview is still available in this browser.", true);
             }
-            showToast("Chat wallpaper updated.");
         }
+
         async function handleWallpaperUpload(event) {
             const file = event.target.files && event.target.files[0];
             event.target.value = "";
             if (!file) return;
+            if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+                showToast("Use a JPEG, PNG or WEBP image for your wallpaper.", true);
+                return;
+            }
             try {
-                const compressed = await compressImageFile(file, 960, 0.75);
-                applyChatWallpaper(compressed);
+                const compressed = await compressImageFile(file, 960, 0.68);
+                await applyChatWallpaper(compressed);
                 closeWallpaperModal();
             } catch (err) { showToast(err.message, true); }
         }
-        function restoreSavedWallpaper() {
-            if (!currentUser) return;
+
+        function preloadWallpaperImage(url) {
+            return new Promise(resolve => {
+                const image = new Image();
+                image.onload = () => resolve(true);
+                image.onerror = () => resolve(false);
+                image.src = url;
+            });
+        }
+
+        async function restoreSavedWallpaper() {
+            if (!currentUser || !sessionToken) return;
+            let localSaved = "";
+            let localImage = "";
             try {
-                const saved = localStorage.getItem("echat_wp_" + currentUser.email);
-                if (saved) applyChatWallpaper(saved);
+                localSaved = localStorage.getItem("echat_wp_" + currentUser.email) || "";
+                if (/^data:image\/(jpeg|png|webp);base64,/i.test(localSaved)) {
+                    localImage = localSaved;
+                    renderChatWallpaper(localImage);
+                }
             } catch (e) {}
+
+            try {
+                let result = await runServer("getWallpaper", { sessionToken });
+                if (!result || result.status !== "success") throw new Error((result && result.message) || "Could not load saved wallpaper.");
+                let saved = result.wallpaper || "wp-default";
+
+                // Migrate an older browser-only preference when the new account field is still default.
+                if (saved === "wp-default" && localSaved && localSaved !== "wp-default") {
+                    const migration = await runServer("setWallpaper", { sessionToken, wallpaper: localSaved });
+                    if (migration && migration.status === "success" && migration.wallpaper) saved = migration.wallpaper;
+                }
+
+                if (/^https:\/\//i.test(saved)) {
+                    const loaded = await preloadWallpaperImage(saved);
+                    if (loaded) {
+                        renderChatWallpaper(saved);
+                        try { localStorage.setItem("echat_wp_" + currentUser.email, saved); } catch (e) {}
+                    } else if (localImage) {
+                        renderChatWallpaper(localImage);
+                        showToast("Your saved wallpaper is temporarily unavailable; showing this browser's copy.", true);
+                    } else {
+                        renderChatWallpaper("wp-default");
+                        showToast("Could not load your saved wallpaper. Check its Google Drive sharing permission.", true);
+                    }
+                } else {
+                    renderChatWallpaper(saved);
+                    try { localStorage.setItem("echat_wp_" + currentUser.email, saved); } catch (e) {}
+                }
+            } catch (err) {
+                console.warn("Could not load account wallpaper:", err);
+                if (localImage) renderChatWallpaper(localImage);
+                else if (localSaved) renderChatWallpaper(localSaved);
+                else renderChatWallpaper("wp-default");
+            }
         }
 
         function showToast(msg, isError = false) {
@@ -1046,11 +1185,19 @@
             });
         }
 
-        function enterApp(user, token) {
+        async function enterApp(user, token) {
             currentUser = user;
             sessionToken = token;
-                        applyTheme(currentUser.theme || currentTheme);
-            restoreSavedWallpaper();
+            const selectedAuthTheme = authThemeSelectionMade;
+            const themeToUse = selectedAuthTheme ? currentTheme : (currentUser.theme || currentTheme);
+            currentUser.theme = themeToUse;
+            applyTheme(themeToUse, false);
+            if (selectedAuthTheme && sessionToken) {
+                runServer("setTheme", { sessionToken, theme: themeToUse }).then(savedTheme => {
+                    if (!savedTheme || savedTheme.status !== "success") showToast("Your selected colour could not be saved to your account.", true);
+                }).catch(() => showToast("Signed in, but your selected colour could not be synced.", true));
+            }
+            authThemeSelectionMade = false;
             document.getElementById("currentUserDisplay").innerText = currentUser.displayName;
             document.getElementById("currentUserBio").innerText = currentUser.bio;
             document.getElementById("currentUserAvatarContainer").innerHTML = renderAvatar(currentUser.avatarUrl, currentUser.displayName, "w-9 h-9");
@@ -1058,6 +1205,7 @@
             document.getElementById("loginScreen").classList.add("hidden");
             document.getElementById("appScreen").style.display = "flex";
             document.getElementById("appScreen").classList.remove("hidden");
+            restoreSavedWallpaper().catch(err => console.warn("Could not restore Chat-E wallpaper:", err));
             document.getElementById("adminBtn").classList.toggle("hidden", currentUser.role !== "ADMIN");
             loadUsers();
             if (profileRefreshInterval) clearInterval(profileRefreshInterval);
@@ -1110,7 +1258,7 @@
                 if (authMode === "register") {
                     const displayName = document.getElementById("nameInput").value.trim();
                     const bio = document.getElementById("bioInput").value.trim() || "Available";
-                    data = await runServer("registerUser", { email, password, displayName, avatarUrl: uploadedAvatarBase64, bio, theme: currentTheme });
+                    data = await runServer("registerUser", { email, password, displayName, avatarUrl: uploadedAvatarBase64, bio, theme: currentTheme, mfaMethod: (document.getElementById("registerMfaMethod") || {}).value || "EMAIL" });
                 } else if (authMode === "forgot") {
                     const newPassword = document.getElementById("newPasswordInput").value.trim();
                     if (newPassword.length < 8) {
@@ -1135,8 +1283,16 @@
                     }
                 } else {
                     data = await runServer("loginUser", { email, password });
-                    if (data && data.requiresOtp) {
-                        const code = await requestOtpFromModal("Two-Factor Sign-In", "Enter the 6-digit sign-in code sent to your email.");
+                    if (data && data.requiresAuthenticator) {
+                        const code = await requestOtpFromModal("Google Authenticator", "Open Google Authenticator and enter the current 6-digit code for Chat-E.");
+                        if (!code) {
+                            showError("Authenticator verification cancelled.");
+                            resetAuthButtonText();
+                            return;
+                        }
+                        data = await runServer("verifyLoginAuthenticator", { challengeToken: data.challengeToken, code });
+                    } else if (data && data.requiresOtp) {
+                        const code = await requestOtpFromModal("Email Verification", "Enter the 6-digit sign-in code sent to your email.");
                         if (!code) {
                             showError("Sign-in verification cancelled.");
                             resetAuthButtonText();
@@ -1147,8 +1303,13 @@
                 }
 
                 if (data && data.status === "success" && data.user) {
+                    const shouldSetUpAuthenticator = Boolean(data.user.mfaSetupRequired);
                     resetAuthButtonText();
-                    enterApp(data.user, data.sessionToken || "");
+                    await enterApp(data.user, data.sessionToken || "");
+                    if (shouldSetUpAuthenticator) {
+                        showToast("Set up Google Authenticator to finish your chosen MFA method.");
+                        setTimeout(() => startGoogleAuthenticatorSetup(), 350);
+                    }
                 } else {
                     showError((data && data.message) || "Sign-in was not accepted. Check your credentials.");
                     resetAuthButtonText();
@@ -1416,7 +1577,8 @@
         }
 
         async function loadUsers() {
-            if (!currentUser || !sessionToken) return;
+            if (!currentUser || !sessionToken || isLoadingUsers) return;
+            isLoadingUsers = true;
             try {
                 const data = await runServer("getRegisteredUsers", sessionToken);
                 if (data.status === "success") {
@@ -1461,7 +1623,11 @@
 
                     filterContacts();
                 }
-            } catch (err) {}
+            } catch (err) {
+                console.warn("Could not refresh contacts and groups:", err);
+            } finally {
+                isLoadingUsers = false;
+            }
         }
 
         function renderUserList(users) {
@@ -1534,7 +1700,9 @@
 
             loadConversation(true);
             if (pollingInterval) clearInterval(pollingInterval);
-            pollingInterval = setInterval(() => { loadConversation(false); checkTyping(); }, 6000);
+            pollingInterval = setInterval(() => {
+                if (!document.hidden) { loadConversation(false); checkTyping(); }
+            }, 6000);
             loadUsers();
         }
 
@@ -1561,7 +1729,9 @@
             showMobileChat();
             loadConversation(true);
             if (pollingInterval) clearInterval(pollingInterval);
-            pollingInterval = setInterval(() => loadConversation(false), 6000);
+            pollingInterval = setInterval(() => {
+                if (!document.hidden) loadConversation(false);
+            }, 6000);
             renderUserList(allUsers);
         }
 
@@ -1668,6 +1838,7 @@
         function renderMessages(messages, scrollToBottom = true) {
             const container = document.getElementById("chatMessages");
             container.innerHTML = "";
+            renderChatWallpaper(activeWallpaper || "wp-default");
 
             if (hasMoreMessages) {
                 const btn = document.createElement("button");
@@ -2218,7 +2389,38 @@
 
         function openProfileModal() {
             pendingProfileAvatarBase64 = null;
-            openActionModal("Edit My Profile", ("\n                <div class=\"flex flex-col items-center gap-2 pb-2 border-b border-gray-700\">\n                    <div id=\"profileModalAvatarPreview\">" + (renderAvatar(currentUser.avatarUrl, currentUser.displayName, "w-16 h-16")) + "<\/div>\n                    <div class=\"flex gap-2\">\n                        <label class=\"cursor-pointer theme-bg text-white text-xs font-semibold px-3 py-1.5 rounded-lg\">\n                            📷 Change Photo\n                            <input type=\"file\" accept=\"image\/\x2A\" class=\"hidden\" onchange=\"handleProfileAvatarChange(event)\">\n                        <\/label>\n                        <button type=\"button\" onclick=\"removeProfileAvatar()\" class=\"bg-gray-700 hover:bg-gray-600 text-xs px-3 py-1.5 rounded-lg\">Remove<\/button>\n                    <\/div>\n                <\/div>\n                <div>\n                    <label class=\"text-[10px] text-gray-400 block mb-1\">Display Name<\/label>\n                    <input type=\"text\" id=\"editProfileName\" value=\"" + (escapeHtml(currentUser.displayName)) + "\" placeholder=\"Display Name\" class=\"w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs focus:outline-none\">\n                <\/div>\n                <div>\n                    <label class=\"text-[10px] text-gray-400 block mb-1\">Status Bio<\/label>\n                    <input type=\"text\" id=\"editProfileBio\" value=\"" + (escapeHtml(currentUser.bio || "Available")) + "\" placeholder=\"Status Bio\" class=\"w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs focus:outline-none\">\n                <\/div>\n            "), async () => {
+            const profileHtml = `
+                <div class="flex flex-col items-center gap-2 pb-2 border-b border-gray-700">
+                    <div id="profileModalAvatarPreview">${renderAvatar(currentUser.avatarUrl, currentUser.displayName, "w-16 h-16")}</div>
+                    <div class="flex gap-2">
+                        <label class="cursor-pointer theme-bg text-white text-xs font-semibold px-3 py-1.5 rounded-lg">
+                            📷 Change Photo
+                            <input type="file" accept="image/*" class="hidden" onchange="handleProfileAvatarChange(event)">
+                        </label>
+                        <button type="button" onclick="removeProfileAvatar()" class="bg-gray-700 hover:bg-gray-600 text-xs px-3 py-1.5 rounded-lg">Remove</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="text-[10px] text-gray-400 block mb-1">Display Name</label>
+                    <input type="text" id="editProfileName" value="${escapeHtml(currentUser.displayName)}" placeholder="Display Name" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs focus:outline-none">
+                </div>
+                <div>
+                    <label class="text-[10px] text-gray-400 block mb-1">Status Bio</label>
+                    <input type="text" id="editProfileBio" value="${escapeHtml(currentUser.bio || "Available")}" placeholder="Status Bio" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs focus:outline-none">
+                </div>
+                <div class="border-t border-gray-700 pt-3 mt-2">
+                    <div class="text-xs font-semibold text-gray-200 mb-1">Sign-in security</div>
+                    <label for="mfaMethodSelect" class="text-[10px] text-gray-400 block mb-1">Which MFA method would you like to use?</label>
+                    <select id="mfaMethodSelect" onchange="handleMfaMethodChange(this.value)" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-100">
+                        <option value="EMAIL">Email verification</option>
+                        <option value="AUTHENTICATOR">Google Authenticator</option>
+                    </select>
+                    <div id="authenticatorStatus" class="text-[11px] text-gray-400 mt-2">Checking your MFA preference...</div>
+                    <p class="text-[10px] text-gray-500 mt-2">Chat-E will ask for a code from your selected method whenever you sign in.</p>
+                </div>
+            `;
+
+            openActionModal("Edit My Profile", profileHtml, async () => {
                 const displayName = document.getElementById("editProfileName").value.trim();
                 const bio = document.getElementById("editProfileBio").value.trim();
                 if (!displayName) return showToast("Display name is required.", true);
@@ -2245,6 +2447,139 @@
                     showToast((res && res.message) || "Could not update profile.", true);
                 }
             });
+            refreshAuthenticatorStatus();
+        }
+
+        async function refreshAuthenticatorStatus() {
+            const statusEl = document.getElementById("authenticatorStatus");
+            const selectEl = document.getElementById("mfaMethodSelect");
+            if (!statusEl || !sessionToken) return;
+            statusEl.textContent = "Checking your MFA preference...";
+            try {
+                const result = await runServer("getAuthenticatorStatus", { sessionToken });
+                if (!result || result.status !== "success") throw new Error((result && result.message) || "Could not check MFA status.");
+                const method = result.method || (result.enabled ? "AUTHENTICATOR" : "EMAIL");
+                if (selectEl) selectEl.value = method;
+                statusEl.textContent = method === "AUTHENTICATOR" && result.enabled
+                    ? "✓ Google Authenticator is selected and enabled."
+                    : method === "AUTHENTICATOR"
+                        ? "Google Authenticator is selected but setup is not finished. Email verification remains the sign-in fallback until setup is confirmed."
+                        : "Email verification is selected. A six-digit code will be sent to your email.";
+                statusEl.className = method === "AUTHENTICATOR"
+                    ? "text-[11px] text-emerald-400 mt-2"
+                    : "text-[11px] text-gray-400 mt-2";
+            } catch (err) {
+                statusEl.textContent = err.message || "Could not check MFA status.";
+            }
+        }
+
+        async function handleMfaMethodChange(method) {
+            const selectEl = document.getElementById("mfaMethodSelect");
+            if (method === "AUTHENTICATOR") {
+                try {
+                    const status = await runServer("getAuthenticatorStatus", { sessionToken });
+                    if (status && status.status === "success" && status.enabled && status.method === "AUTHENTICATOR") {
+                        showToast("Google Authenticator is already enabled for this account.");
+                        refreshAuthenticatorStatus();
+                        return;
+                    }
+                } catch (e) {}
+                await startGoogleAuthenticatorSetup();
+                return;
+            }
+
+            if (method === "EMAIL") {
+                try {
+                    let code = "";
+                    const status = await runServer("getAuthenticatorStatus", { sessionToken });
+                    if (status && status.method === "AUTHENTICATOR" && status.enabled) {
+                        code = await requestOtpFromModal("Switch to Email MFA", "Enter your current six-digit Google Authenticator code to switch to Email verification.");
+                        if (!code) { refreshAuthenticatorStatus(); return; }
+                    }
+                    const result = await runServer("setMfaMethod", { sessionToken, method: "EMAIL", code });
+                    if (!result || result.status !== "success") throw new Error((result && result.message) || "Could not change your MFA method.");
+                    currentUser.twoFactorEnabled = false;
+                    showToast("Email verification is now your MFA method.");
+                    refreshAuthenticatorStatus();
+                } catch (err) {
+                    showToast(err.message || String(err), true);
+                    if (selectEl) refreshAuthenticatorStatus();
+                }
+            }
+        }
+
+        async function startGoogleAuthenticatorSetup() {
+            try {
+                const result = await runServer("beginAuthenticatorSetup", { sessionToken });
+                if (!result || result.status !== "success") throw new Error((result && result.message) || "Could not start authenticator setup.");
+                const qr = document.getElementById("authenticatorQr");
+                qr.innerHTML = "";
+                if (window.QRCode) {
+                    new QRCode(qr, { text: result.otpauthUrl, width: 190, height: 190, colorDark: "#0f172a", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+                } else {
+                    qr.textContent = "QR display is unavailable. Use the setup key below in Google Authenticator.";
+                    qr.className = "mx-auto flex justify-center bg-white text-slate-900 rounded-xl p-3 min-h-48 items-center text-xs";
+                }
+                document.getElementById("authenticatorSecretText").textContent = result.secret;
+                document.getElementById("authenticatorSetupCode").value = "";
+                document.getElementById("authenticatorSetupError").classList.add("hidden");
+                document.getElementById("authenticatorModal").classList.remove("hidden");
+                document.getElementById("authenticatorSetupCode").focus();
+            } catch (err) {
+                showToast(err.message || String(err), true);
+            }
+        }
+
+        async function cancelAuthenticatorSetup() {
+            document.getElementById("authenticatorModal").classList.add("hidden");
+            try {
+                const result = await runServer("setMfaMethod", { sessionToken, method: "EMAIL" });
+                if (result && result.status === "success") {
+                    showToast("Authenticator setup cancelled. Email verification is now selected.");
+                } else {
+                    showToast((result && result.message) || "Setup cancelled; check your MFA preference in Profile.", true);
+                }
+            } catch (err) {
+                showToast("Setup cancelled, but the MFA preference could not be updated.", true);
+            }
+            refreshAuthenticatorStatus();
+        }
+
+        async function confirmAuthenticatorSetup() {
+            const code = document.getElementById("authenticatorSetupCode").value.trim();
+            const errorEl = document.getElementById("authenticatorSetupError");
+            if (!/^\d{6}$/.test(code)) {
+                errorEl.textContent = "Enter the six-digit code shown in Google Authenticator.";
+                errorEl.classList.remove("hidden");
+                return;
+            }
+            try {
+                const result = await runServer("confirmAuthenticatorSetup", { sessionToken, code });
+                if (!result || result.status !== "success") throw new Error((result && result.message) || "Could not enable Google Authenticator.");
+                document.getElementById("authenticatorModal").classList.add("hidden");
+                currentUser.twoFactorEnabled = true;
+                const mfaSelect = document.getElementById("mfaMethodSelect");
+                if (mfaSelect) mfaSelect.value = "AUTHENTICATOR";
+                showToast("Google Authenticator enabled. Use it for your next sign-in.");
+                refreshAuthenticatorStatus();
+            } catch (err) {
+                errorEl.textContent = err.message || String(err);
+                errorEl.classList.remove("hidden");
+            }
+        }
+
+        async function disableGoogleAuthenticator() {
+            const code = await requestOtpFromModal("Disable Google Authenticator", "Enter the current six-digit code from Google Authenticator to disable it.");
+            if (!code) return;
+            try {
+                const result = await runServer("disableAuthenticator", { sessionToken, code });
+                if (!result || result.status !== "success") throw new Error((result && result.message) || "Could not disable Google Authenticator.");
+                currentUser.twoFactorEnabled = false;
+                showToast(result.message || "Google Authenticator disabled.");
+                refreshAuthenticatorStatus();
+            } catch (err) {
+                showToast(err.message || String(err), true);
+            }
         }
 
         function handleKeyPress(event) {
@@ -2261,11 +2596,19 @@
             try { localStorage.setItem("echat_light_mode", lightMode ? "1" : "0"); } catch (e) {}
         }
 
+
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden || !currentUser || !sessionToken) return;
+            loadUsers();
+            if (activeContact || activeGroup) loadConversation(false);
+        });
+
         window.addEventListener("DOMContentLoaded", async () => {
             switchAuthMode("login");
             try {
                 const savedTheme = localStorage.getItem("chat_e_theme");
-                if (savedTheme) applyTheme(savedTheme);
+                if (savedTheme) applyTheme(savedTheme, false);
+                authThemeSelectionMade = false;
                 if (localStorage.getItem("echat_light_mode") === "1") toggleAppearance();
                 
                 const savedToken = localStorage.getItem("echat_session_token");
