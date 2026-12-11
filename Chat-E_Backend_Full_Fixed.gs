@@ -1,3 +1,4 @@
+
 // Chat-E backend — Google Apps Script
 
 var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -22,6 +23,14 @@ function withScriptLock(fn) {
 function dispatchChatRpc_(data) {
   var allowed = {
     addGroupMember: addGroupMember,
+    beginAuthenticatorSetup: beginAuthenticatorSetup,
+    confirmAuthenticatorSetup: confirmAuthenticatorSetup,
+    disableAuthenticator: disableAuthenticator,
+    getAuthenticatorStatus: getAuthenticatorStatus,
+    setMfaMethod: setMfaMethod,
+    getWallpaper: getWallpaper,
+    setWallpaper: setWallpaper,
+    verifyLoginAuthenticator: verifyLoginAuthenticator,
     addUser: addUser,
     checkCalls: checkCalls,
     completePasswordReset: completePasswordReset,
@@ -90,6 +99,14 @@ function doPost(e) {
     if (action === "loginWithGoogle") return jsonResponse(loginWithGoogle(data));
     if (action === "login") return jsonResponse(loginUser(data));
     if (action === "verifyLoginOtp") return jsonResponse(verifyLoginOtp(data));
+    if (action === "verifyLoginAuthenticator") return jsonResponse(verifyLoginAuthenticator(data));
+    if (action === "beginAuthenticatorSetup") return jsonResponse(beginAuthenticatorSetup(data));
+    if (action === "confirmAuthenticatorSetup") return jsonResponse(confirmAuthenticatorSetup(data));
+    if (action === "disableAuthenticator") return jsonResponse(disableAuthenticator(data));
+    if (action === "getAuthenticatorStatus") return jsonResponse(getAuthenticatorStatus(data));
+    if (action === "setMfaMethod") return jsonResponse(setMfaMethod(data));
+    if (action === "setWallpaper") return jsonResponse(setWallpaper(data));
+    if (action === "getWallpaper") return jsonResponse(getWallpaper(data));
     if (action === "logout") return jsonResponse(logoutUser(data));
     if (action === "forgotPassword") return jsonResponse(forgotPassword(data));
     if (action === "completePasswordReset") return jsonResponse(completePasswordReset(data));
@@ -160,7 +177,7 @@ function getOrCreateSheet(sheetName) {
   }
 
   var headers = {
-    Users: ["Email", "DisplayName", "Password", "Theme", "AvatarUrl", "Bio", "CreatedAt", "LastActive", "PasswordSalt", "Role", "TwoFactorEnabled"],
+    Users: ["Email", "DisplayName", "Password", "Theme", "AvatarUrl", "Bio", "CreatedAt", "LastActive", "PasswordSalt", "Role", "TwoFactorEnabled", "AuthenticatorSecret", "AuthenticatorPendingSecret", "AuthenticatorPendingExpiresAt", "Wallpaper", "WallpaperFileId", "MfaMethod"],
     Contacts: ["OwnerEmail", "ContactEmail", "Nickname", "IsPinned", "IsBlocked", "Folder", "UpdatedAt"],
     Messages: ["MessageId", "SenderEmail", "RecipientEmail", "Text", "MediaUrl", "PollData", "ScheduledFor", "Timestamp", "IsRead", "IsEdited", "IsDeleted", "Reaction", "ExpiresAt", "ReplyTo", "ForwardedFrom", "IsPinned"],
     Typing: ["UserEmail", "ChatPartnerEmail", "IsTyping", "LastUpdated"],
@@ -212,6 +229,37 @@ function getOrCreateSheet(sheetName) {
     }
   });
   return sheet;
+}
+
+// User columns are looked up by header so existing spreadsheets remain compatible
+// when new preference/security fields are appended to the Users sheet.
+function userColumn_(sheet, headerName) {
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var index = headers.indexOf(headerName);
+  if (index < 0) throw new Error("Missing Users column: " + headerName);
+  return index + 1;
+}
+
+function findUserRow_(sheet, email) {
+  email = String(email || "").trim().toLowerCase();
+  var rows = sheet.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][0] || "").trim().toLowerCase() === email) return i + 1;
+  }
+  return -1;
+}
+
+function getUserField_(sheet, rowNumber, headerName) {
+  return sheet.getRange(rowNumber, userColumn_(sheet, headerName)).getValue();
+}
+
+function setUserField_(sheet, rowNumber, headerName, value) {
+  sheet.getRange(rowNumber, userColumn_(sheet, headerName)).setValue(value);
+}
+
+function truthySheetValue_(value) {
+  return value === true || String(value).toUpperCase() === "TRUE" || String(value) === "1";
 }
 
 function createSession(email) {
@@ -416,105 +464,385 @@ function loginWithGoogle(data) {
   return withScriptLock(function() {
     var identity = verifyGoogleIdToken_(data && data.credential);
     var sheet = getOrCreateSheet("Users");
-    var rows = sheet.getDataRange().getValues();
-    var rowIndex = -1;
-
-    for (var i = 1; i < rows.length; i++) {
-      if (String(rows[i][0] || "").trim().toLowerCase() === identity.email) {
-        rowIndex = i + 1;
-        break;
-      }
-    }
-
+    var row = findUserRow_(sheet, identity.email);
     var now = new Date().toISOString();
     var isAdmin = getAdminEmails().indexOf(identity.email) >= 0;
-    var user;
 
-    if (rowIndex === -1) {
+    if (row < 0) {
       var salt = Utilities.getUuid();
       var randomPassword = Utilities.getUuid() + Utilities.getUuid();
-      var theme = "emerald";
-      var bio = "Available";
       sheet.appendRow([
-        identity.email,
-        identity.displayName,
-        hashPassword(randomPassword, salt),
-        theme,
-        identity.picture,
-        bio,
-        now,
-        now,
-        salt,
-        isAdmin ? "ADMIN" : "USER",
-        false
+        identity.email, identity.displayName,
+        hashPassword(randomPassword, salt), "emerald", identity.picture,
+        "Available", now, now, salt, isAdmin ? "ADMIN" : "USER", false
       ]);
-      user = {
-        email: identity.email,
-        displayName: identity.displayName,
-        theme: theme,
-        avatarUrl: identity.picture,
-        bio: bio,
-        role: isAdmin ? "ADMIN" : "USER"
-      };
+      row = sheet.getLastRow();
+      setUserField_(sheet, row, "MfaMethod", "EMAIL");
     } else {
-      var existing = sheet.getRange(rowIndex, 1, 1, 11).getValues()[0];
+      var existing = sheet.getRange(row, 1, 1, Math.max(sheet.getLastColumn(), 11)).getValues()[0];
       var savedName = String(existing[1] || "").trim() || identity.displayName;
-      var savedAvatar = String(existing[4] || "").trim() || identity.picture;
-      var savedTheme = String(existing[3] || "emerald");
-      var savedBio = String(existing[5] || "Available");
+      sheet.getRange(row, 2).setValue(savedName);
+      if (!existing[4] && identity.picture) sheet.getRange(row, 5).setValue(identity.picture);
+      sheet.getRange(row, 8).setValue(now);
+      if (isAdmin) sheet.getRange(row, 10).setValue("ADMIN");
+      if (!getUserField_(sheet, row, "MfaMethod")) setUserField_(sheet, row, "MfaMethod", "EMAIL");
+    }
 
-      sheet.getRange(rowIndex, 2).setValue(savedName);
-      if (!existing[4] && identity.picture) sheet.getRange(rowIndex, 5).setValue(identity.picture);
-      sheet.getRange(rowIndex, 8).setValue(now);
-      if (isAdmin) sheet.getRange(rowIndex, 10).setValue("ADMIN");
+    var currentRows = sheet.getRange(row, 1, 1, Math.max(sheet.getLastColumn(), 11)).getValues()[0];
+    var method = getMfaMethodForRow_(sheet, row);
+    var secret = String(getUserField_(sheet, row, "AuthenticatorSecret") || "");
+    var totpEnabled = method === "AUTHENTICATOR" &&
+      truthySheetValue_(getUserField_(sheet, row, "TwoFactorEnabled")) && Boolean(secret);
 
-      user = {
-        email: identity.email,
-        displayName: savedName,
-        theme: savedTheme,
-        avatarUrl: savedAvatar,
-        bio: savedBio,
-        role: isAdmin ? "ADMIN" : String(existing[9] || "USER")
+    if (totpEnabled) {
+      return {
+        status: "success",
+        requiresAuthenticator: true,
+        challengeToken: makeTotpLoginChallenge_(identity.email),
+        message: "Enter the code from Google Authenticator to finish signing in."
       };
     }
 
-    var sessionToken = createSession(identity.email);
-    return { status: "success", sessionToken: sessionToken, user: user };
+    // Email verification is the selected method, and is also the temporary
+    // fallback while a newly selected authenticator is not yet enrolled.
+    var code = String(Math.floor(100000 + Math.random() * 900000));
+    try {
+      saveOtp(identity.email, code, "LOGIN");
+      sendOtpEmail(identity.email, code, "LOGIN");
+    } catch (mailError) {
+      return { status: "error", message: "Could not send your verification code. Check Apps Script Mail permissions and try again." };
+    }
+    return {
+      status: "success",
+      requiresOtp: true,
+      email: identity.email,
+      mfaSetupRequired: method === "AUTHENTICATOR",
+      message: "A verification code was sent to your email."
+    };
   });
 }
 
 function registerUser(data) {
   return withScriptLock(function() {
+    data = data || {};
     var sheet = getOrCreateSheet("Users");
-    var email = (data.email || "").trim().toLowerCase();
-    var password = data.password || "";
-    var displayName = (data.displayName || email.split("@")[0]).toString().trim().slice(0, 60);
+    var email = String(data.email || "").trim().toLowerCase();
+    var password = String(data.password || "");
+    var displayName = String(data.displayName || email.split("@")[0]).trim().slice(0, 60);
     var avatarUrl = String(data.avatarUrl || "");
     if (avatarUrl.length > 48000) {
       return { status: "error", message: "Profile picture is too large. Please choose a smaller image." };
     }
-    var bio = (data.bio || "Available").toString().trim().slice(0, 160);
+    var bio = String(data.bio || "Available").trim().slice(0, 160);
+    var mfaMethod = String(data.mfaMethod || "EMAIL").toUpperCase();
+    if (mfaMethod !== "EMAIL" && mfaMethod !== "AUTHENTICATOR") {
+      return { status: "error", message: "Choose Email verification or Google Authenticator." };
+    }
     if (!email || !password) return { status: "error", message: "Email and password are required." };
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { status: "error", message: "Enter a valid email address." };
     if (password.length < 8) return { status: "error", message: "Use a password with at least 8 characters." };
 
     var rows = sheet.getDataRange().getValues();
     for (var i = 1; i < rows.length; i++) {
-      if (rows[i][0].toString().toLowerCase() === email) {
+      if (String(rows[i][0] || "").trim().toLowerCase() === email) {
         return { status: "error", message: "Email already registered. Please log in." };
       }
     }
 
     var now = new Date().toISOString();
-    var initialTheme = data.theme || "emerald";
+    var initialTheme = String(data.theme || "emerald").trim();
+    var allowedThemes = ["emerald", "blue", "purple", "amber", "crimson", "teal", "cyan", "pink", "orange", "indigo", "lime"];
+    if (allowedThemes.indexOf(initialTheme) < 0 && !/^#[0-9a-fA-F]{6}$/.test(initialTheme)) initialTheme = "emerald";
     var salt = Utilities.getUuid();
     var isAdmin = getAdminEmails().indexOf(email) >= 0;
     sheet.appendRow([email, displayName, hashPassword(password, salt), initialTheme, avatarUrl, bio, now, now, salt, isAdmin ? "ADMIN" : "USER", false]);
+    var row = sheet.getLastRow();
+    setUserField_(sheet, row, "MfaMethod", mfaMethod);
+    SpreadsheetApp.flush();
     var sessionToken = createSession(email);
     return {
       status: "success",
       sessionToken: sessionToken,
-      user: { email: email, displayName: displayName, theme: initialTheme, avatarUrl: avatarUrl, bio: bio, role: isAdmin ? "ADMIN" : "USER" }
+      user: {
+        email: email,
+        displayName: displayName,
+        theme: initialTheme,
+        avatarUrl: avatarUrl,
+        bio: bio,
+        role: isAdmin ? "ADMIN" : "USER",
+        mfaMethod: mfaMethod,
+        mfaSetupRequired: mfaMethod === "AUTHENTICATOR"
+      }
+    };
+  });
+}
+
+// RFC 6238 TOTP helpers compatible with Google Authenticator (SHA-1, 6 digits, 30s).
+// The secret is unique per account. Keep the Apps Script spreadsheet restricted to trusted editors.
+function generateTotpSecret_() {
+  var hex = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "").toUpperCase();
+  var bytes = [];
+  for (var i = 0; i < 40; i += 2) bytes.push(parseInt(hex.substr(i, 2), 16));
+  return base32Encode_(bytes);
+}
+
+function base32Encode_(bytes) {
+  var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  var buffer = 0;
+  var bitsLeft = 0;
+  var output = "";
+  for (var i = 0; i < bytes.length; i++) {
+    buffer = (buffer << 8) | (bytes[i] & 255);
+    bitsLeft += 8;
+    while (bitsLeft >= 5) {
+      output += alphabet[(buffer >>> (bitsLeft - 5)) & 31];
+      bitsLeft -= 5;
+      buffer = buffer & ((1 << bitsLeft) - 1);
+    }
+  }
+  if (bitsLeft > 0) output += alphabet[(buffer << (5 - bitsLeft)) & 31];
+  return output;
+}
+
+function base32Decode_(secret) {
+  var alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  var clean = String(secret || "").toUpperCase().replace(/[=\s-]/g, "");
+  var buffer = 0;
+  var bitsLeft = 0;
+  var output = [];
+  for (var i = 0; i < clean.length; i++) {
+    var value = alphabet.indexOf(clean.charAt(i));
+    if (value < 0) throw new Error("Invalid authenticator secret.");
+    buffer = (buffer << 5) | value;
+    bitsLeft += 5;
+    if (bitsLeft >= 8) {
+      var byteValue = (buffer >>> (bitsLeft - 8)) & 255;
+      output.push(byteValue > 127 ? byteValue - 256 : byteValue);
+      bitsLeft -= 8;
+      buffer = buffer & ((1 << bitsLeft) - 1);
+    }
+  }
+  return output;
+}
+
+function totpCodeAt_(secret, timestampMs) {
+  var keyBytes = base32Decode_(secret);
+  var counter = Math.floor(Number(timestampMs || Date.now()) / 30000);
+  var message = new Array(8);
+  for (var i = 7; i >= 0; i--) {
+    var b = counter % 256;
+    message[i] = b > 127 ? b - 256 : b;
+    counter = Math.floor(counter / 256);
+  }
+  var digest = Utilities.computeHmacSha1Signature(message, keyBytes);
+  var offset = digest[digest.length - 1] & 15;
+  var binary = ((digest[offset] & 127) << 24) |
+    ((digest[offset + 1] & 255) << 16) |
+    ((digest[offset + 2] & 255) << 8) |
+    (digest[offset + 3] & 255);
+  binary = binary >>> 0;
+  var code = String(binary % 1000000);
+  while (code.length < 6) code = "0" + code;
+  return code;
+}
+
+function verifyTotpCode_(secret, code) {
+  code = String(code || "").trim();
+  if (!/^\d{6}$/.test(code)) return false;
+  var now = Date.now();
+  // Allow one 30-second time step either side to accommodate clock drift.
+  for (var offset = -1; offset <= 1; offset++) {
+    if (totpCodeAt_(secret, now + offset * 30000) === code) return true;
+  }
+  return false;
+}
+
+function beginAuthenticatorSetup(data) {
+  return withScriptLock(function() {
+    var email = requireSessionEmail(data && data.sessionToken);
+    var sheet = getOrCreateSheet("Users");
+    var row = findUserRow_(sheet, email);
+    if (row < 0) return { status: "error", message: "User account was not found." };
+    if (truthySheetValue_(getUserField_(sheet, row, "TwoFactorEnabled")) && getUserField_(sheet, row, "AuthenticatorSecret")) {
+      return { status: "error", message: "Google Authenticator is already enabled for this account." };
+    }
+    var secret = generateTotpSecret_();
+    setUserField_(sheet, row, "MfaMethod", "AUTHENTICATOR");
+    setUserField_(sheet, row, "AuthenticatorPendingSecret", secret);
+    setUserField_(sheet, row, "AuthenticatorPendingExpiresAt", Date.now() + 10 * 60 * 1000);
+    var issuer = "Chat-E";
+    var label = issuer + ":" + email;
+    var otpauthUrl = "otpauth://totp/" + encodeURIComponent(label) +
+      "?secret=" + secret + "&issuer=" + encodeURIComponent(issuer) +
+      "&algorithm=SHA1&digits=6&period=30";
+    return { status: "success", secret: secret, otpauthUrl: otpauthUrl, expiresInSeconds: 600 };
+  });
+}
+
+function confirmAuthenticatorSetup(data) {
+  return withScriptLock(function() {
+    var email = requireSessionEmail(data && data.sessionToken);
+    var code = String((data && data.code) || "").trim();
+    var sheet = getOrCreateSheet("Users");
+    var row = findUserRow_(sheet, email);
+    if (row < 0) return { status: "error", message: "User account was not found." };
+    var secret = String(getUserField_(sheet, row, "AuthenticatorPendingSecret") || "");
+    var expires = Number(getUserField_(sheet, row, "AuthenticatorPendingExpiresAt") || 0);
+    if (!secret || !expires || expires < Date.now()) {
+      return { status: "error", message: "Authenticator setup expired. Start setup again." };
+    }
+    if (!verifyTotpCode_(secret, code)) return { status: "error", message: "That code is incorrect. Check Google Authenticator and try again." };
+    setUserField_(sheet, row, "AuthenticatorSecret", secret);
+    setUserField_(sheet, row, "TwoFactorEnabled", true);
+    setUserField_(sheet, row, "AuthenticatorPendingSecret", "");
+    setUserField_(sheet, row, "AuthenticatorPendingExpiresAt", "");
+    setUserField_(sheet, row, "MfaMethod", "AUTHENTICATOR");
+    SpreadsheetApp.flush();
+    return { status: "success", enabled: true, method: "AUTHENTICATOR", message: "Google Authenticator is now enabled for sign-in." };
+  });
+}
+
+function getMfaMethodForRow_(sheet, row) {
+  var saved = String(getUserField_(sheet, row, "MfaMethod") || "").toUpperCase();
+  if (saved === "EMAIL" || saved === "AUTHENTICATOR") return saved;
+  var secret = String(getUserField_(sheet, row, "AuthenticatorSecret") || "");
+  return truthySheetValue_(getUserField_(sheet, row, "TwoFactorEnabled")) && secret
+    ? "AUTHENTICATOR"
+    : "EMAIL";
+}
+
+function getAuthenticatorStatus(data) {
+  var email = requireSessionEmail(data && data.sessionToken);
+  var sheet = getOrCreateSheet("Users");
+  var row = findUserRow_(sheet, email);
+  if (row < 0) return { status: "error", message: "User account was not found." };
+  var enabled = truthySheetValue_(getUserField_(sheet, row, "TwoFactorEnabled")) &&
+    Boolean(getUserField_(sheet, row, "AuthenticatorSecret"));
+  var method = getMfaMethodForRow_(sheet, row);
+  return {
+    status: "success",
+    enabled: enabled,
+    method: method,
+    selectedMethod: method,
+    pendingSetup: method === "AUTHENTICATOR" && !enabled
+  };
+}
+
+function setMfaMethod(data) {
+  return withScriptLock(function() {
+    var email = requireSessionEmail(data && data.sessionToken);
+    var method = String((data && data.method) || "").toUpperCase();
+    if (method !== "EMAIL" && method !== "AUTHENTICATOR") {
+      return { status: "error", message: "Choose Email verification or Google Authenticator." };
+    }
+    var sheet = getOrCreateSheet("Users");
+    var row = findUserRow_(sheet, email);
+    if (row < 0) return { status: "error", message: "User account was not found." };
+
+    var enabled = truthySheetValue_(getUserField_(sheet, row, "TwoFactorEnabled"));
+    var secret = String(getUserField_(sheet, row, "AuthenticatorSecret") || "");
+    var currentMethod = getMfaMethodForRow_(sheet, row);
+
+    if (method === "AUTHENTICATOR") {
+      if (enabled && secret) {
+        setUserField_(sheet, row, "MfaMethod", "AUTHENTICATOR");
+        return { status: "success", method: "AUTHENTICATOR", enabled: true };
+      }
+      // The frontend then calls beginAuthenticatorSetup() and confirms a live TOTP code.
+      setUserField_(sheet, row, "MfaMethod", "AUTHENTICATOR");
+      SpreadsheetApp.flush();
+      return { status: "success", method: "AUTHENTICATOR", enabled: false, requiresSetup: true };
+    }
+
+    if (currentMethod === "AUTHENTICATOR" && enabled && secret) {
+      var code = String((data && data.code) || "").trim();
+      if (!verifyTotpCode_(secret, code)) {
+        return { status: "error", message: "Enter a valid current Google Authenticator code before switching to Email verification." };
+      }
+    }
+
+    setUserField_(sheet, row, "MfaMethod", "EMAIL");
+    setUserField_(sheet, row, "TwoFactorEnabled", false);
+    setUserField_(sheet, row, "AuthenticatorSecret", "");
+    setUserField_(sheet, row, "AuthenticatorPendingSecret", "");
+    setUserField_(sheet, row, "AuthenticatorPendingExpiresAt", "");
+    SpreadsheetApp.flush();
+    return { status: "success", method: "EMAIL", enabled: false };
+  });
+}
+
+function disableAuthenticator(data) {
+  return withScriptLock(function() {
+    var email = requireSessionEmail(data && data.sessionToken);
+    var code = String((data && data.code) || "").trim();
+    var sheet = getOrCreateSheet("Users");
+    var row = findUserRow_(sheet, email);
+    if (row < 0) return { status: "error", message: "User account was not found." };
+    var secret = String(getUserField_(sheet, row, "AuthenticatorSecret") || "");
+    if (!truthySheetValue_(getUserField_(sheet, row, "TwoFactorEnabled")) || !secret) {
+      return { status: "error", message: "Google Authenticator is not enabled." };
+    }
+    if (!verifyTotpCode_(secret, code)) return { status: "error", message: "The authenticator code is incorrect." };
+    setUserField_(sheet, row, "TwoFactorEnabled", false);
+    setUserField_(sheet, row, "AuthenticatorSecret", "");
+    setUserField_(sheet, row, "AuthenticatorPendingSecret", "");
+    setUserField_(sheet, row, "AuthenticatorPendingExpiresAt", "");
+    setUserField_(sheet, row, "MfaMethod", "EMAIL");
+    SpreadsheetApp.flush();
+    return { status: "success", enabled: false, method: "EMAIL", message: "Google Authenticator has been disabled. Email verification will be used at sign-in." };
+  });
+}
+
+function makeTotpLoginChallenge_(email) {
+  var token = Utilities.getUuid();
+  CacheService.getScriptCache().put("echat_totp_login_" + token, String(email).toLowerCase(), 300);
+  return token;
+}
+
+function verifyLoginAuthenticator(data) {
+  return withScriptLock(function() {
+    var challengeToken = String((data && data.challengeToken) || "").trim();
+    var code = String((data && data.code) || "").trim();
+    if (!challengeToken || !/^\d{6}$/.test(code)) return { status: "error", message: "Enter the six-digit code from Google Authenticator." };
+    var cache = CacheService.getScriptCache();
+    var email = cache.get("echat_totp_login_" + challengeToken);
+    if (!email) return { status: "error", message: "This sign-in request expired. Please sign in again." };
+    var attemptKey = "echat_totp_attempts_" + challengeToken;
+    var attempts = Number(cache.get(attemptKey) || 0);
+    if (attempts >= 5) {
+      cache.remove("echat_totp_login_" + challengeToken);
+      cache.remove(attemptKey);
+      return { status: "error", message: "Too many incorrect codes. Please sign in again." };
+    }
+    var sheet = getOrCreateSheet("Users");
+    var row = findUserRow_(sheet, email);
+    if (row < 0) return { status: "error", message: "Account not found." };
+    var secret = String(getUserField_(sheet, row, "AuthenticatorSecret") || "");
+    var enabled = truthySheetValue_(getUserField_(sheet, row, "TwoFactorEnabled"));
+    var selectedMethod = getMfaMethodForRow_(sheet, row);
+    if (selectedMethod !== "AUTHENTICATOR" || !enabled || !secret || !verifyTotpCode_(secret, code)) {
+      cache.put(attemptKey, String(attempts + 1), 300);
+      return { status: "error", message: "The authenticator code is incorrect or expired." };
+    }
+    cache.remove("echat_totp_login_" + challengeToken);
+    cache.remove(attemptKey);
+    var rows = sheet.getDataRange().getValues();
+    sheet.getRange(row, 8).setValue(new Date().toISOString());
+    var isAdmin = getAdminEmails().indexOf(email) >= 0;
+    var sessionToken = createSession(email);
+    return {
+      status: "success",
+      sessionToken: sessionToken,
+      user: {
+        email: email,
+        displayName: rows[row - 1][1],
+        theme: rows[row - 1][3] || "emerald",
+        avatarUrl: rows[row - 1][4] || "",
+        bio: rows[row - 1][5] || "Available",
+        role: isAdmin ? "ADMIN" : "USER",
+        twoFactorEnabled: true,
+        mfaMethod: "AUTHENTICATOR"
+      }
     };
   });
 }
@@ -522,11 +850,11 @@ function registerUser(data) {
 function loginUser(data) {
   return withScriptLock(function() {
     var sheet = getOrCreateSheet("Users");
-    var email = (data.email || "").trim().toLowerCase();
-    var password = data.password || "";
+    var email = String((data && data.email) || "").trim().toLowerCase();
+    var password = String((data && data.password) || "");
     var rows = sheet.getDataRange().getValues();
     for (var i = 1; i < rows.length; i++) {
-      if (String(rows[i][0]).toLowerCase() !== email) continue;
+      if (String(rows[i][0] || "").trim().toLowerCase() !== email) continue;
       var salt = rows[i][8] || "";
       var stored = String(rows[i][2] || "");
       var valid = salt ? stored === hashPassword(password, salt) : stored === password;
@@ -536,6 +864,22 @@ function loginUser(data) {
         sheet.getRange(i + 1, 3).setValue(hashPassword(password, salt));
         sheet.getRange(i + 1, 9).setValue(salt);
       }
+
+      var method = getMfaMethodForRow_(sheet, i + 1);
+      var totpSecret = String(getUserField_(sheet, i + 1, "AuthenticatorSecret") || "");
+      var totpEnabled = method === "AUTHENTICATOR" &&
+        truthySheetValue_(getUserField_(sheet, i + 1, "TwoFactorEnabled")) && Boolean(totpSecret);
+      if (totpEnabled) {
+        return {
+          status: "success",
+          requiresAuthenticator: true,
+          challengeToken: makeTotpLoginChallenge_(email),
+          message: "Enter the code from Google Authenticator to finish signing in."
+        };
+      }
+
+      // Email is the user's selected method, or the safe temporary fallback
+      // until they finish enrolling the authenticator they selected.
       var code = String(Math.floor(100000 + Math.random() * 900000));
       try {
         saveOtp(email, code, "LOGIN");
@@ -543,7 +887,13 @@ function loginUser(data) {
       } catch (mailError) {
         return { status: "error", message: "Could not send your verification code. Check Apps Script Mail permissions and try again." };
       }
-      return { status: "success", requiresOtp: true, email: email, message: "A verification code was sent to your email." };
+      return {
+        status: "success",
+        requiresOtp: true,
+        email: email,
+        mfaSetupRequired: method === "AUTHENTICATOR",
+        message: "A verification code was sent to your email."
+      };
     }
     return { status: "error", message: "Incorrect email or password." };
   });
@@ -551,30 +901,36 @@ function loginUser(data) {
 
 function verifyLoginOtp(data) {
   return withScriptLock(function() {
-    var email = String(data.email || "").trim().toLowerCase();
-    var code = String(data.code || "").trim();
+    var email = String((data && data.email) || "").trim().toLowerCase();
+    var code = String((data && data.code) || "").trim();
     if (!email || !/^\d{6}$/.test(code)) return { status: "error", message: "Enter the six-digit verification code." };
     if (!verifyOtpRecord(email, code, "LOGIN")) return { status: "error", message: "The code is incorrect or has expired." };
     var sheet = getOrCreateSheet("Users");
     var rows = sheet.getDataRange().getValues();
     for (var i = 1; i < rows.length; i++) {
-      if (String(rows[i][0]).toLowerCase() === email) {
-        sheet.getRange(i + 1, 8).setValue(new Date().toISOString());
-        var isAdmin = getAdminEmails().indexOf(email) >= 0;
-        var sessionToken = createSession(email);
-        return {
-          status: "success",
-          sessionToken: sessionToken,
-          user: {
-            email: email,
-            displayName: rows[i][1],
-            theme: rows[i][3] || "emerald",
-            avatarUrl: rows[i][4] || "",
-            bio: rows[i][5] || "Available",
-            role: isAdmin ? "ADMIN" : "USER"
-          }
-        };
-      }
+      if (String(rows[i][0] || "").trim().toLowerCase() !== email) continue;
+      var method = getMfaMethodForRow_(sheet, i + 1);
+      var enabledTotp = method === "AUTHENTICATOR" &&
+        truthySheetValue_(getUserField_(sheet, i + 1, "TwoFactorEnabled")) &&
+        Boolean(getUserField_(sheet, i + 1, "AuthenticatorSecret"));
+      if (enabledTotp) return { status: "error", message: "This account uses Google Authenticator. Sign in with its current code." };
+      sheet.getRange(i + 1, 8).setValue(new Date().toISOString());
+      var isAdmin = getAdminEmails().indexOf(email) >= 0;
+      var sessionToken = createSession(email);
+      return {
+        status: "success",
+        sessionToken: sessionToken,
+        user: {
+          email: email,
+          displayName: rows[i][1],
+          theme: rows[i][3] || "emerald",
+          avatarUrl: rows[i][4] || "",
+          bio: rows[i][5] || "Available",
+          role: isAdmin ? "ADMIN" : "USER",
+          mfaMethod: method,
+          mfaSetupRequired: method === "AUTHENTICATOR"
+        }
+      };
     }
     return { status: "error", message: "Account not found." };
   });
@@ -648,16 +1004,70 @@ function addUser(data) {
 function setTheme(data) {
   var email = requireSessionEmail(data.sessionToken);
   var sheet = getOrCreateSheet("Users");
-  var theme = data.theme;
-  var rows = sheet.getDataRange().getValues();
-
-  for (var i = 1; i < rows.length; i++) {
-    if (rows[i][0].toString().toLowerCase() === email) {
-      sheet.getRange(i + 1, 4).setValue(theme);
-      return { status: "success", theme: theme };
-    }
+  var theme = String(data.theme || "").trim();
+  var allowedNames = ["emerald", "blue", "purple", "amber", "crimson", "teal", "cyan", "pink", "orange", "indigo", "lime"];
+  if (allowedNames.indexOf(theme) < 0 && !/^#[0-9a-fA-F]{6}$/.test(theme)) {
+    return { status: "error", message: "Choose a supported theme colour." };
   }
-  return { status: "error", message: "User not found" };
+  var row = findUserRow_(sheet, email);
+  if (row < 0) return { status: "error", message: "User not found" };
+  sheet.getRange(row, 4).setValue(theme);
+  return { status: "success", theme: theme };
+}
+
+function getWallpaper(data) {
+  var email = requireSessionEmail(data && data.sessionToken);
+  var sheet = getOrCreateSheet("Users");
+  var row = findUserRow_(sheet, email);
+  if (row < 0) return { status: "error", message: "User not found." };
+  return { status: "success", wallpaper: String(getUserField_(sheet, row, "Wallpaper") || "wp-default") };
+}
+
+function setWallpaper(data) {
+  return withScriptLock(function() {
+    var email = requireSessionEmail(data && data.sessionToken);
+    var sheet = getOrCreateSheet("Users");
+    var row = findUserRow_(sheet, email);
+    if (row < 0) return { status: "error", message: "User not found." };
+
+    var value = String((data && data.wallpaper) || "wp-default").trim();
+    if (value.length > 5000000) return { status: "error", message: "Wallpaper data is too large. Please choose a smaller image." };
+    var presets = ["wp-default", "wp-midnight", "wp-emerald-glow", "wp-aurora", "wp-dots"];
+    var oldFileId = String(getUserField_(sheet, row, "WallpaperFileId") || "");
+    var savedValue = value;
+    var newFile = null;
+
+    if (presets.indexOf(value) >= 0) {
+      savedValue = value;
+    } else {
+      var match = value.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/i);
+      if (!match) return { status: "error", message: "Choose a built-in wallpaper or upload a JPEG, PNG or WEBP image." };
+      if (match[2].length > 4700000) return { status: "error", message: "Wallpaper is too large. Please use a smaller image." };
+      var bytes = Utilities.base64Decode(match[2]);
+      if (bytes.length > 3500000) return { status: "error", message: "Wallpaper exceeds the 3.5 MB limit." };
+      var extension = match[1].toLowerCase().indexOf("png") >= 0 ? "png" : (match[1].toLowerCase().indexOf("webp") >= 0 ? "webp" : "jpg");
+      var blob = Utilities.newBlob(bytes, match[1].toLowerCase(), "Chat-E-Wallpaper-" + Utilities.getUuid() + "." + extension);
+      newFile = DriveApp.createFile(blob);
+      try {
+        // The image must be fetchable from browsers signed in with different accounts.
+        // Anyone holding the unguessable Drive link can view this wallpaper image.
+        newFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      } catch (shareError) {
+        newFile.setTrashed(true);
+        return { status: "error", message: "Google Drive sharing is restricted. Allow anyone-with-link viewing for wallpaper images or choose a built-in wallpaper." };
+      }
+      savedValue = "https://drive.google.com/thumbnail?id=" + newFile.getId() + "&sz=w1600";
+    }
+
+    setUserField_(sheet, row, "Wallpaper", savedValue);
+    setUserField_(sheet, row, "WallpaperFileId", newFile ? newFile.getId() : "");
+    SpreadsheetApp.flush();
+
+    if (oldFileId && (!newFile || oldFileId !== newFile.getId())) {
+      try { DriveApp.getFileById(oldFileId).setTrashed(true); } catch (cleanupError) {}
+    }
+    return { status: "success", wallpaper: savedValue };
+  });
 }
 
 function sendMessage(data) {
