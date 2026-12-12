@@ -223,7 +223,7 @@
         let sessionToken = "";
 
         function runServer(fnName, ...args) {
-            return chatERunServer(fnName, args);
+            return window.chatERunServer(fnName, args);
         }
 
         function applyTheme(themeNameOrHex, persistToAccount = true) {
@@ -2581,8 +2581,13 @@
                 applyTheme(localStorage.getItem("chat_e_theme") || "emerald", false);
                 authThemeSelectionMade = false;
                 if (localStorage.getItem("echat_light_mode") === "1") toggleAppearance();
-                initChatESupabase();
-                await chatERestoreSession();
+                if (typeof window.initChatESupabase !== "function") {
+                    throw new Error("Chat-E Supabase adapter did not load. Check that supabase-client-adapter.js is beside index.html and is deployed to Vercel.");
+                }
+                window.initChatESupabase();
+                if (typeof window.chatERestoreSession === "function") {
+                    await window.chatERestoreSession();
+                }
             } catch (e) {
                 console.error("Chat-E Supabase initialisation:", e);
                 showError(e.message || "Could not connect to Chat-E. Check supabase-config.js.");
