@@ -6,6 +6,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
     <title>Chat-E</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="./supabase-config.js"></script>
+    <script src="./supabase-client-adapter.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         *, *::before, *::after { box-sizing: border-box; }
@@ -220,60 +223,7 @@
         let sessionToken = "";
 
         function runServer(fnName, ...args) {
-            return new Promise((resolve, reject) => {
-                let settled = false;
-                const timer = setTimeout(() => {
-                    if (!settled) {
-                        settled = true;
-                        reject(new Error("Request timed out. Please check your connection and try again."));
-                    }
-                }, 30000);
-
-                const finish = (callback, value) => {
-                    if (settled) return;
-                    settled = true;
-                    clearTimeout(timer);
-                    callback(value);
-                };
-
-                // Apps Script-hosted version: preserve the existing google.script.run path.
-                if (window.google && window.google.script && window.google.script.run) {
-                    try {
-                        const runner = google.script.run
-                            .withSuccessHandler(res => finish(resolve, res))
-                            .withFailureHandler(error => {
-                                const message = error && error.message ? error.message : String(error || "Unknown Apps Script error");
-                                finish(reject, new Error(message));
-                            });
-                        if (typeof runner[fnName] !== "function") {
-                            finish(reject, new Error("No Apps Script backend function: " + fnName));
-                            return;
-                        }
-                        runner[fnName](...args);
-                    } catch (error) {
-                        finish(reject, error);
-                    }
-                    return;
-                }
-
-                // Vercel-hosted version: call the same-origin serverless bridge.
-                fetch("/api/chat", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ functionName: fnName, args: args })
-                })
-                    .then(async response => {
-                        const payload = await response.json().catch(() => null);
-                        if (!response.ok) {
-                            throw new Error((payload && payload.message) || "Chat-E server connection failed (HTTP " + response.status + ").");
-                        }
-                        if (!payload) throw new Error("The server returned an invalid response.");
-                        if (payload.status === "error") throw new Error(payload.message || "Backend request failed.");
-                        return payload;
-                    })
-                    .then(result => finish(resolve, result))
-                    .catch(error => finish(reject, error));
-            });
+            return chatERunServer(fnName, args);
         }
 
         function applyTheme(themeNameOrHex, persistToAccount = true) {
@@ -1300,6 +1250,13 @@
                         }
                         data = await runServer("verifyLoginOtp", { email, code });
                     }
+                }
+
+                if (data && data.status === "success" && data.registrationPending) {
+                    resetAuthButtonText();
+                    switchAuthMode("login");
+                    showSuccess(data.message || "Account created. Sign in to continue.");
+                    return;
                 }
 
                 if (data && data.status === "success" && data.user) {
@@ -2416,7 +2373,7 @@
                         <option value="AUTHENTICATOR">Google Authenticator</option>
                     </select>
                     <div id="authenticatorStatus" class="text-[11px] text-gray-400 mt-2">Checking your MFA preference...</div>
-                    <p class="text-[10px] text-gray-500 mt-2">Chat-E will ask for a code from your selected method whenever you sign in.</p>
+                    <p class="text-[10px] text-gray-500 mt-2">Chat-E verifies your selected method on every new sign-in. Authenticator codes are verified by Supabase Auth; email codes are verified by Chat-E. </p>
                 </div>
             `;
 
@@ -2483,7 +2440,20 @@
                         refreshAuthenticatorStatus();
                         return;
                     }
-                } catch (e) {}
+                    if (status && status.status === "success" && status.enabled && status.method === "EMAIL") {
+                        const code = await requestOtpFromModal("Enable Google Authenticator", "Enter the current six-digit code from your enrolled Google Authenticator app.");
+                        if (!code) { refreshAuthenticatorStatus(); return; }
+                        const changed = await runServer("setMfaMethod", { sessionToken, method: "AUTHENTICATOR", code });
+                        if (!changed || changed.status !== "success") throw new Error((changed && changed.message) || "Could not enable Google Authenticator.");
+                        showToast("Google Authenticator is now your sign-in method.");
+                        refreshAuthenticatorStatus();
+                        return;
+                    }
+                } catch (e) {
+                    showToast(e.message || "Could not check Authenticator status.", true);
+                    refreshAuthenticatorStatus();
+                    return;
+                }
                 await startGoogleAuthenticatorSetup();
                 return;
             }
@@ -2562,6 +2532,8 @@
                 if (mfaSelect) mfaSelect.value = "AUTHENTICATOR";
                 showToast("Google Authenticator enabled. Use it for your next sign-in.");
                 refreshAuthenticatorStatus();
+                loadUsers();
+                heartbeat();
             } catch (err) {
                 errorEl.textContent = err.message || String(err);
                 errorEl.classList.remove("hidden");
@@ -2606,17 +2578,15 @@
         window.addEventListener("DOMContentLoaded", async () => {
             switchAuthMode("login");
             try {
-                const savedTheme = localStorage.getItem("chat_e_theme");
-                if (savedTheme) applyTheme(savedTheme, false);
+                applyTheme(localStorage.getItem("chat_e_theme") || "emerald", false);
                 authThemeSelectionMade = false;
                 if (localStorage.getItem("echat_light_mode") === "1") toggleAppearance();
-                
-                const savedToken = localStorage.getItem("echat_session_token");
-                if (savedToken) {
-                    localStorage.removeItem("echat_session_token");
-                    runServer("logoutUser", { sessionToken: savedToken }).catch(() => {});
-                }
-            } catch (e) {}
+                initChatESupabase();
+                await chatERestoreSession();
+            } catch (e) {
+                console.error("Chat-E Supabase initialisation:", e);
+                showError(e.message || "Could not connect to Chat-E. Check supabase-config.js.");
+            }
         });
     </script>
 </body>
