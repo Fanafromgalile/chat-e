@@ -6,8 +6,8 @@ function initChatESupabase() {
   if (chatESupabase) return chatESupabase;
   const cfg = window.CHAT_E_SUPABASE_CONFIG || {};
   if (!window.supabase || !window.supabase.createClient) throw new Error('Supabase JS did not load. Check the internet connection or CDN script.');
-  if (!cfg.url || cfg.url.includes('YOUR_PROJECT_REF') || !cfg.publishableKey || cfg.publishableKey.includes('YOUR_SUPABASE')) {
-    throw new Error('Add your Supabase Project URL and publishable key to supabase-config.js first.');
+  if (!cfg.url || cfg.url.includes('fpvtvjrjhqssyhmyncdy') || !cfg.publishableKey || cfg.publishableKey.includes('sb_publishable_ES9oC7VWL0epLGClaBHfOA_BMFZ7iI8')) {
+    throw new Error('https://fpvtvjrjhqssyhmyncdy.supabase.co' , 'sb_publishable_ES9oC7VWL0epLGClaBHfOA_BMFZ7iI8');
   }
   chatESupabase = window.supabase.createClient(cfg.url, cfg.publishableKey, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'chat-e-supabase-auth' }
