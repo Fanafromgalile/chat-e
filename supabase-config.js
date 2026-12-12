@@ -3,6 +3,6 @@
  * Never put a service-role, secret, Resend, or TURN key in this browser file.
  */
 window.CHAT_E_SUPABASE_CONFIG = {
-  url: 'https://YOUR_PROJECT_REF.supabase.co',
-  publishableKey: 'YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY'
+  url: 'https://fpvtvjrjhqssyhmyncdy.supabase.co',
+  publishableKey: 'sb_publishable_ES9oC7VWL0epLGClaBHfOA_BMFZ7iI8'
 };
