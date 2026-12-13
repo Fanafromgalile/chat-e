@@ -38,13 +38,20 @@ async function invokeChatEdge(functionName, args = [], allowAnonymous = false) {
 
 if (!response.ok || payload?.status === 'error') {
   console.error('Chat-E HTTP status:', response.status);
-  console.error('Chat-E backend response:', payload);
-
-  const details = payload?.message
-    ? (typeof payload.message === 'string'
-        ? payload.message
-        : JSON.stringify(payload.message))
-    : JSON.stringify(payload);
+  const nestedError = payload?.error;
+  const rawDetails = payload?.message ?? payload?.msg ?? nestedError?.message ?? nestedError?.details ?? nestedError;
+  let details = 'Unexpected server error.';
+  if (typeof rawDetails === 'string') {
+    details = rawDetails;
+  } else if (rawDetails && typeof rawDetails === 'object') {
+    try {
+      details = JSON.stringify(rawDetails);
+    } catch (_) {}
+  } else if (payload) {
+    try {
+      details = JSON.stringify(payload);
+    } catch (_) {}
+  }
 
   throw new Error(
     `Chat-E backend failed (HTTP ${response.status}): ${details}`
