@@ -1,8 +1,8 @@
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
-const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
-const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY')!;
-const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? Deno.env.get('SUPABASE_SECRET_KEY')!;
+const SUPABASE_URL = Deno.env.get('https://fpvtvjrjhqssyhmyncdy.supabase.co')!;
+const ANON_KEY = Deno.env.get('sb_publishable_ES9oC7VWL0epLGClaBHfOA_BMFZ7iI8') ?? Deno.env.get('sb_publishable_ES9oC7VWL0epLGClaBHfOA_BMFZ7iI8')!;
+const SERVICE_KEY = Deno.env.get('sb_secret_kPu0etfgziQP32XlLa38bw_PB-RTTfi') ?? Deno.env.get('sb_secret_kPu0etfgziQP32XlLa38bw_PB-RTTfi')!;
 const MEDIA_BUCKET = 'chat-media';
 const WALLPAPER_BUCKET = 'chat-wallpapers';
 const corsHeaders = {
@@ -56,8 +56,8 @@ function emailHtml(code: string, purpose: string): string {
   return `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#172033"><h2>Chat-E verification</h2><p>Use this code to ${action}:</p><div style="font-size:30px;letter-spacing:8px;font-weight:700;padding:16px;background:#f1f5f9;border-radius:12px;text-align:center">${code}</div><p>This code expires in 10 minutes. If you did not request it, you can ignore this email.</p></div>`;
 }
 async function sendCodeEmail(to: string, code: string, purpose: string) {
-  const apiKey = Deno.env.get('RESEND_API_KEY');
-  const from = Deno.env.get('EMAIL_MFA_FROM');
+  const apiKey = Deno.env.get('sb_secret_kPu0etfgziQP32XlLa38bw_PB-RTTfi');
+  const from = Deno.env.get('phogojanemfanafuthi@gmail.com');
   if (!apiKey || !from) throw new Error('Email verification is not configured. Set RESEND_API_KEY and EMAIL_MFA_FROM in Supabase Edge Function secrets.');
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
