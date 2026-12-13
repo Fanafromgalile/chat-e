@@ -547,7 +547,7 @@
             <input type="text" id="newContactName" placeholder="Nickname (optional)" class="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 mb-4 text-sm focus:outline-none">
             <div class="flex justify-end gap-2">
                 <button onclick="closeAddUserModal()" class="px-4 py-1.5 bg-gray-700 rounded-lg text-sm">Cancel</button>
-                <button onclick="submitAddUser()" class="px-4 py-1.5 theme-bg rounded-lg text-sm font-semibold text-white">Add Contact</button>
+                <button id="addContactButton" onclick="submitAddUser()" class="px-4 py-1.5 theme-bg rounded-lg text-sm font-semibold text-white">Add Contact</button>
             </div>
         </div>
     </div>
@@ -1453,19 +1453,38 @@
         function openAddUserModal() { document.getElementById("addUserModal").classList.remove("hidden"); }
         function closeAddUserModal() { document.getElementById("addUserModal").classList.add("hidden"); }
         async function submitAddUser() {
+            const button = document.getElementById("addContactButton");
+            if (button.disabled) return;
             const targetEmail = document.getElementById("newContactEmail").value.trim();
             const targetName = document.getElementById("newContactName").value.trim();
             if (!targetEmail) return showToast("Enter a contact email.", true);
 
-            const result = await runServer("addUser", { sessionToken, targetEmail, targetName });
-            if (!result || result.status !== "success") {
-                return showToast((result && result.message) || "Could not add this contact.", true);
+            button.disabled = true;
+            button.innerText = "Adding...";
+            try {
+                const result = await runServer("addUser", { sessionToken, targetEmail, targetName });
+                if (!result || result.status !== "success") {
+                    showToast((result && result.message) || "Could not add this contact.", true);
+                    return;
+                }
+                closeAddUserModal();
+                document.getElementById("newContactEmail").value = "";
+                document.getElementById("newContactName").value = "";
+                loadUsers();
+                showToast("Contact added.");
+            } catch (error) {
+                const message = error && error.message ? error.message : "Could not add this contact.";
+                console.error("Could not add contact:", error);
+                if (/HTTP 401|session.*invalid|session.*expired/i.test(message)) {
+                    await logout();
+                    showToast("Your session expired. Please sign in again to add a contact.", true);
+                } else {
+                    showToast(message, true);
+                }
+            } finally {
+                button.disabled = false;
+                button.innerText = "Add Contact";
             }
-            closeAddUserModal();
-            document.getElementById("newContactEmail").value = "";
-            document.getElementById("newContactName").value = "";
-            loadUsers();
-            showToast("Contact added.");
         }
 
         function openCreateGroupModal() { document.getElementById("createGroupModal").classList.remove("hidden"); }
