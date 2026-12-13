@@ -142,7 +142,7 @@ async function directMessageRows(admin: SupabaseClient, rows: AnyRow[]) {
   const { data: profiles } = ids.length ? await admin.from('profiles').select('id,email').in('id', ids) : { data: [] as AnyRow[] };
   const byId = new Map((profiles || []).map((p: AnyRow) => [p.id, p.email]));
   return Promise.all(rows.map(async r => ({
-    messageId: r.id, senderEmail: byId.get(r.sender_id) || '', recipientEmail: byId.get(r.recipient_id) || '',
+    messageId: r.id, senderId: r.sender_id, senderEmail: byId.get(r.sender_id) || '', recipientEmail: byId.get(r.recipient_id) || '',
     text: r.text, mediaUrl: await resolveMedia(admin, r.media_url || '', r.sender_id), pollData: r.poll_data ? JSON.stringify(r.poll_data) : '',
     scheduledFor: r.scheduled_for || '', timestamp: r.sent_at, isRead: r.is_read, isEdited: r.is_edited,
     isDeleted: r.is_deleted, reaction: r.reaction || '', expiresAt: r.expires_at || '', replyTo: r.reply_to || '',
@@ -363,7 +363,7 @@ Deno.serve(async (req: Request) => {
         (unread || []).forEach((m: AnyRow) => counts.set(m.sender_id, (counts.get(m.sender_id) || 0) + 1));
         const result = (people || []).map((p: AnyRow) => {
           const c = contactMap.get(p.id) || {};
-          return { email: p.email, displayName: p.display_name, avatarUrl: p.avatar_url || '', bio: p.bio || 'Available', nickname: c.nickname || '', effectiveName: c.nickname || p.display_name, isPinned: !!c.is_pinned, isBlocked: !!c.is_blocked, folder: c.folder || 'General', unreadCount: counts.get(p.id) || 0, lastActive: p.last_active, isOnline: !!p.last_active && Date.now() - new Date(p.last_active).getTime() < 120000 };
+          return { email: p.email, displayName: p.display_name, avatarUrl: p.avatar_url || '', bio: p.bio || 'Available', nickname: c.nickname || '', effectiveName: c.nickname || p.display_name, isPinned: !!c.is_pinned, isBlocked: !!c.is_blocked, isArchived: !!c.is_archived, isMuted: !!c.is_muted, folder: c.folder || 'General', unreadCount: counts.get(p.id) || 0, lastActive: p.last_active, isOnline: !!p.last_active && Date.now() - new Date(p.last_active).getTime() < 120000 };
         });
         return json({ status: 'success', users: result });
       }
@@ -379,7 +379,9 @@ Deno.serve(async (req: Request) => {
       case 'setNickname':
       case 'setContactNickname':
       case 'togglePin':
-      case 'toggleBlock': {
+      case 'toggleBlock':
+      case 'toggleArchive':
+      case 'toggleMute': {
         const contactEmail = String(payload.contactEmail || '').toLowerCase();
         const targetId = await getUserIdByEmail(admin, contactEmail);
         if (!targetId) return fail('Contact not found.');
@@ -387,9 +389,11 @@ Deno.serve(async (req: Request) => {
         if (functionName === 'setNickname' || functionName === 'setContactNickname') patch.nickname = String(payload.nickname || '').slice(0,60);
         if (functionName === 'togglePin') patch.is_pinned = bool(payload.isPinned);
         if (functionName === 'toggleBlock') patch.is_blocked = bool(payload.isBlocked);
+        if (functionName === 'toggleArchive') patch.is_archived = bool(payload.isArchived);
+        if (functionName === 'toggleMute') patch.is_muted = bool(payload.isMuted);
         const { error } = await admin.from('contacts').upsert({ owner_id: userId, contact_id: targetId, ...patch }, { onConflict: 'owner_id,contact_id' });
         if (error) throw error;
-        return json({ status: 'success', ...(patch.nickname !== undefined ? { nickname: patch.nickname } : {}), ...(patch.is_pinned !== undefined ? { isPinned: patch.is_pinned } : {}), ...(patch.is_blocked !== undefined ? { isBlocked: patch.is_blocked } : {}) });
+        return json({ status: 'success', ...(patch.nickname !== undefined ? { nickname: patch.nickname } : {}), ...(patch.is_pinned !== undefined ? { isPinned: patch.is_pinned } : {}), ...(patch.is_blocked !== undefined ? { isBlocked: patch.is_blocked } : {}), ...(patch.is_archived !== undefined ? { isArchived: patch.is_archived } : {}), ...(patch.is_muted !== undefined ? { isMuted: patch.is_muted } : {}) });
       }
       case 'sendMessage': {
         const recipientEmail = String(payload.recipientEmail || '').toLowerCase();
@@ -434,7 +438,7 @@ Deno.serve(async (req: Request) => {
         const otherEmail = String(payload.otherUserEmail || '').toLowerCase();
         const otherId = await getUserIdByEmail(admin, otherEmail);
         if (!otherId) return fail('Contact not found.');
-        const { error } = await admin.from('messages').update({ is_read: true }).eq('sender_id', otherId).eq('recipient_id', userId).eq('is_read', false);
+        const { error } = await admin.from('messages').update({ is_read: true, updated_at: new Date().toISOString() }).eq('sender_id', otherId).eq('recipient_id', userId).eq('is_read', false);
         if (error) throw error;
         return json({ status: 'success' });
       }

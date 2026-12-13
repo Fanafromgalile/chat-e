@@ -397,7 +397,10 @@
                 </div>
             </div>
             <div class="p-2.5 border-b border-gray-700 flex-shrink-0">
-                <input type="text" id="contactSearch" placeholder="Search contacts & groups..." oninput="filterContacts()" class="w-full bg-gray-900 text-xs border border-gray-700 rounded-lg px-3 py-2 focus:outline-none theme-border">
+                <div class="flex items-center gap-2">
+                    <input type="text" id="contactSearch" placeholder="Search contacts & groups..." oninput="filterContacts()" class="min-w-0 flex-1 bg-gray-900 text-xs border border-gray-700 rounded-lg px-3 py-2 focus:outline-none theme-border">
+                    <button id="toggleArchivedContactsBtn" onclick="toggleArchivedContacts()" class="text-[10px] whitespace-nowrap bg-gray-700 hover:bg-gray-600 px-2 py-2 rounded-lg">📦 Archived</button>
+                </div>
             </div>
             <div id="userList" class="overflow-y-auto flex-1 min-h-0 divide-y divide-gray-700/50"></div>
         </div>
@@ -423,6 +426,8 @@
                             <button id="groupMembersBtn" onclick="openGroupMembersModal()" class="hidden text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">👥 Group members</button>
                             <button onclick="openWallpaperModal()" class="text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">🎨 Chat wallpaper</button>
                             <button id="pinBtn" onclick="togglePinChat()" class="text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">📌 Pin chat</button>
+                            <button id="archiveChatBtn" onclick="toggleArchiveChat()" class="text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">📦 Archive chat</button>
+                            <button id="muteNotificationsBtn" onclick="toggleMuteChat()" class="text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">🔕 Mute notifications</button>
                             <button onclick="openGalleryDrawer()" class="text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">🖼️ Shared media & files</button>
                             <button onclick="exportTranscript()" class="text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">📥 Export chat</button>
                             <button id="reportBtn" onclick="openReportModal()" class="text-left text-xs text-amber-300 hover:bg-gray-700 px-3 py-2 rounded-lg">⚑ Report contact</button>
@@ -641,6 +646,7 @@
         let callStartedAt = 0;
         let allUsers = [];
         let allMessages = [];
+        let showArchivedContacts = false;
         let pollingInterval = null;
         let callCheckInterval = null;
         let authMode = "login";
@@ -650,6 +656,7 @@
         let isFetchingConversation = false;
         let isLoadingUsers = false;
         let isCheckingCalls = false;
+        let isMarkingConversationRead = false;
         let lastRenderedConversationKey = "";
         let typingActive = false;
         let typingSendTimer = null;
@@ -1322,7 +1329,16 @@
                 activeCallId = result.callId;
                 await flushLocalIceCandidates();
                 document.getElementById("callStatusText").innerText = "Ringing…";
-            } catch (err) { if (attempt !== callAttempt) return; showToast(err.message || String(err), true); endCall(false); }
+            } catch (err) {
+                if (attempt !== callAttempt) return;
+                const message = err && err.message ? err.message : String(err);
+                showToast(message, true);
+                endCall(false);
+                if (/HTTP 401|session.*invalid|session.*expired/i.test(message) && currentUser) {
+                    await logout();
+                    showToast("Your session expired. Sign in again to make and receive calls.", true);
+                }
+            }
         }
         function createPeerConnection() {
             if (peerConnection) peerConnection.close();
@@ -1351,6 +1367,18 @@
                         incomingCallData = res; activeCallId = res.callId;
                         document.getElementById("incomingCallerText").innerText = ("" + (res.callerEmail) + " is calling (" + (res.callType) + ")…");
                         document.getElementById("incomingCallModal").classList.remove("hidden"); startRingtone();
+                        if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+                            try {
+                                const notification = new Notification("Incoming Chat-E call", {
+                                    body: (res.callerEmail || "Someone") + " is calling.",
+                                    tag: "chat-e-call-" + res.callId,
+                                    requireInteraction: true
+                                });
+                                notification.onclick = () => { window.focus(); notification.close(); };
+                            } catch (error) {
+                                console.warn("Could not display incoming-call notification:", error);
+                            }
+                        }
                     } else if (res.callId && res.callId === activeCallId && peerConnection) {
                         if (res.status === "connected") {
                             if (res.signal && !peerConnection.remoteDescription) {
@@ -1362,7 +1390,14 @@
                             await addRemoteIceCandidates(res.offerCandidates || []);
                         } else if (res.status === "ended") { endCall(false); showToast("Call ended."); }
                     } else if (res.status === "ended" && res.callId === activeCallId) { endCall(false); showToast("Call ended."); }
-                } catch (e) {}
+                } catch (error) {
+                    console.warn("Could not check for incoming calls:", error);
+                    const message = error && error.message ? error.message : String(error);
+                    if (/HTTP 401|session.*invalid|session.*expired/i.test(message) && currentUser) {
+                        await logout();
+                        showToast("Your session expired. Sign in again to make and receive calls.", true);
+                    }
+                }
                 finally { isCheckingCalls = false; }
             }, 2500);
         }
@@ -1559,7 +1594,7 @@
                 const data = await runServer("getRegisteredUsers", sessionToken);
                 if (data.status === "success") {
                     let combined = data.users;
-                    const unreadTotal = combined.reduce((sum, u) => sum + Number(u.unreadCount || 0), 0);
+                    const unreadTotal = combined.reduce((sum, u) => sum + (u.isMuted ? 0 : Number(u.unreadCount || 0)), 0);
                     if (lastUnreadTotal !== null && unreadTotal > lastUnreadTotal) {
                         playMessageChime();
                         if (document.hidden && "Notification" in window && Notification.permission === "granted") {
@@ -1610,7 +1645,9 @@
             const container = document.getElementById("userList");
             container.innerHTML = "";
             if (users.length === 0) {
-                container.innerHTML = ("<div class=\"p-4 text-center text-xs text-gray-500\">No contacts yet. Click <b>+ User<\/b> above (try adding aria@echat.ai).<\/div>");
+                container.innerHTML = showArchivedContacts
+                    ? "<div class=\"p-4 text-center text-xs text-gray-500\">No archived contacts.</div>"
+                    : "<div class=\"p-4 text-center text-xs text-gray-500\">No contacts yet. Click <b>+ User</b> above.</div>";
                 return;
             }
 
@@ -1623,17 +1660,28 @@
 
                 const badge = user.unreadCount > 0 ? ("<span class=\"theme-badge text-gray-950 font-bold text-xs px-2 py-0.5 rounded-full\">" + (user.unreadCount) + "<\/span>") : "";
                 const pinIcon = user.isPinned ? ("<span class=\"text-xs text-yellow-400 mr-1\">📌<\/span>") : "";
+                const muteIcon = user.isMuted ? ("<span class=\"text-xs text-gray-400 mr-1\" title=\"Muted\">🔕<\/span>") : "";
                 const avatarHtml = renderAvatar(user.avatarUrl, user.effectiveName, "w-10 h-10");
                 const presence = user.isGroup ? "" : (user.isOnline ? "<span class=\"inline-block w-2 h-2 rounded-full bg-emerald-400 mr-1.5\"><\/span>" : "<span class=\"inline-block w-2 h-2 rounded-full bg-gray-500 mr-1.5\"><\/span>");
 
                 div.innerHTML = ("\n                    <div class=\"flex items-center gap-3 min-w-0\">\n                        " + (avatarHtml) + "\n                        <div class=\"min-w-0\">\n                            <div class=\"font-semibold text-sm flex items-center truncate\">" + (pinIcon) + (presence) + (escapeHtml(user.effectiveName)) + "<\/div>\n                            <div class=\"text-[10px] text-gray-400 truncate max-w-[180px]\">" + (escapeHtml(user.bio)) + "<\/div>\n                        <\/div>\n                    <\/div>\n                    " + (badge) + "\n                ");
+                div.querySelector(".font-semibold").insertAdjacentHTML("afterbegin", muteIcon);
                 container.appendChild(div);
             });
         }
 
+        function toggleArchivedContacts() {
+            showArchivedContacts = !showArchivedContacts;
+            document.getElementById("toggleArchivedContactsBtn").innerText = showArchivedContacts ? "← Contacts" : "📦 Archived";
+            filterContacts();
+        }
+
         function filterContacts() {
             const query = document.getElementById("contactSearch").value.toLowerCase();
-            const filtered = allUsers.filter(u => String(u.effectiveName || "").toLowerCase().includes(query));
+            const filtered = allUsers.filter(u =>
+                (u.isGroup ? !showArchivedContacts : Boolean(u.isArchived) === showArchivedContacts) &&
+                String(u.effectiveName || "").toLowerCase().includes(query)
+            );
             renderUserList(filtered);
         }
 
@@ -1642,6 +1690,8 @@
             document.getElementById("videoCallBtn").classList.toggle("hidden", isGroup);
             document.getElementById("groupMembersBtn").classList.toggle("hidden", !isGroup);
             document.getElementById("pinBtn").classList.toggle("hidden", isGroup);
+            document.getElementById("archiveChatBtn").classList.toggle("hidden", isGroup);
+            document.getElementById("muteNotificationsBtn").classList.toggle("hidden", isGroup);
             document.getElementById("reportBtn").classList.toggle("hidden", isGroup);
             document.getElementById("blockBtn").classList.toggle("hidden", isGroup);
             document.getElementById("pollOpenBtn").classList.toggle("hidden", isGroup);
@@ -1670,6 +1720,8 @@
             document.getElementById("activeChatAvatarContainer").innerHTML = renderAvatar(user.avatarUrl, user.effectiveName, "w-9 h-9");
             document.getElementById("blockBtn").innerText = user.isBlocked ? "Unblock" : "Block";
             document.getElementById("pinBtn").innerText = user.isPinned ? "📌 Unpin" : "📌 Pin";
+            document.getElementById("archiveChatBtn").innerText = user.isArchived ? "↩️ Unarchive chat" : "📦 Archive chat";
+            document.getElementById("muteNotificationsBtn").innerText = user.isMuted ? "🔔 Unmute notifications" : "🔕 Mute notifications";
 
             showMobileChat();
             try { await runServer("markMessagesAsRead", { sessionToken, otherUserEmail: user.email }); } catch (e) {}
@@ -1796,9 +1848,10 @@
                     updatePinnedBanner(data.pinnedMessage);
                     const messages = Array.isArray(data.messages) ? data.messages : [];
                     const renderKey = requestedTargetId + "|" + messages.map(m =>
-                        [m.messageId, m.text, m.mediaUrl, m.pollData, m.isRead, m.isEdited, m.isDeleted, m.reaction, m.isPinned].join("~")
+                        [m.messageId, m.senderId, m.text, m.mediaUrl, m.pollData, m.isRead, m.isEdited, m.isDeleted, m.reaction, m.isPinned].join("~")
                     ).join("||");
                     allMessages = messages;
+                    markConversationReadIfNeeded(messages);
                     if (renderKey !== lastRenderedConversationKey) {
                         lastRenderedConversationKey = renderKey;
                         renderMessages(allMessages, true);
@@ -1809,6 +1862,22 @@
             } finally {
                 isFetchingConversation = false;
             }
+        }
+
+        function markConversationReadIfNeeded(messages) {
+            if (activeGroup || !activeContact || !currentUser || isMarkingConversationRead) return;
+            const hasUnreadIncoming = messages.some(msg => {
+                if (msg.isRead) return false;
+                if (msg.senderId) return String(msg.senderId) !== String(currentUser.id);
+                return String(msg.senderEmail || "").toLowerCase() !== String(currentUser.email || "").toLowerCase();
+            });
+            if (!hasUnreadIncoming) return;
+
+            const contactEmail = activeContact.email;
+            isMarkingConversationRead = true;
+            runServer("markMessagesAsRead", { sessionToken, otherUserEmail: contactEmail })
+                .catch(err => console.warn("Could not mark incoming messages as read:", err))
+                .finally(() => { isMarkingConversationRead = false; });
         }
 
         function renderMessages(messages, scrollToBottom = true) {
@@ -1831,9 +1900,11 @@
             }
 
             visibleMessages.forEach(msg => {
-                const isMe = msg.senderEmail.toLowerCase() === currentUser.email.toLowerCase();
+                const isMe = msg.senderId
+                    ? String(msg.senderId) === String(currentUser.id)
+                    : String(msg.senderEmail || "").toLowerCase() === String(currentUser.email || "").toLowerCase();
                 const bubble = document.createElement("div");
-                bubble.className = ("flex gap-2.5 max-w-[85%] md:max-w-md " + (isMe ? "ml-auto flex-row-reverse" : "mr-auto"));
+                bubble.className = ("flex w-fit gap-2.5 max-w-[85%] md:max-w-md " + (isMe ? "self-end flex-row-reverse" : "self-start"));
                 
                 const senderAvatarUrl = isMe ? currentUser.avatarUrl : (activeGroup ? "" : activeContact.avatarUrl);
                 const senderName = isMe ? currentUser.displayName : (activeGroup ? msg.senderEmail : activeContact.effectiveName);
@@ -1887,7 +1958,9 @@
 
                 const timeStr = msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
                 const timeBadge = ("<span class=\"text-[9px] opacity-65\">" + (escapeHtml(timeStr)) + "<\/span>");
-                const readReceipt = (isMe && !activeGroup) ? ("<span class=\"text-[9px] opacity-70\">" + (msg.isRead ? "✓✓ Read" : "✓ Sent") + "<\/span>") : "";
+                const readReceipt = (isMe && !activeGroup)
+                    ? ("<span class=\"text-[11px] font-semibold " + (msg.isRead ? "text-sky-300" : "text-gray-400") + "\" title=\"" + (msg.isRead ? "Read" : "Delivered") + "\">✓✓<\/span>")
+                    : "";
 
                 const actions = ("\n                    <div class=\"flex gap-2 mt-1.5 pt-1 border-t border-white\/10 text-[10px] opacity-80 flex-wrap\">\n                        <button onclick=\"reactToMessage('" + (escapeHtml(msg.messageId)) + "','👍')\">👍<\/button>\n                        <button onclick=\"reactToMessage('" + (escapeHtml(msg.messageId)) + "','❤️')\">❤️<\/button>\n                        <button onclick=\"startReplyToMessage('" + (escapeHtml(msg.messageId)) + "')\">Reply<\/button>\n                        <button onclick=\"openForwardModal('" + (escapeHtml(msg.messageId)) + "')\">Forward<\/button>\n                        <button onclick=\"togglePinMsg('" + (escapeHtml(msg.messageId)) + "')\">" + (msg.isPinned ? "Unpin" : "Pin") + "<\/button>\n                        <button onclick=\"toggleStarMsg('" + (escapeHtml(msg.messageId)) + "')\">⭐<\/button>\n                        " + (ownerControls) + "\n                    <\/div>");
 
@@ -2196,6 +2269,36 @@
             await runServer("toggleBlock", { sessionToken, contactEmail: activeContact.email, isBlocked: activeContact.isBlocked });
             document.getElementById("blockBtn").innerText = activeContact.isBlocked ? "Unblock" : "Block";
             showToast(activeContact.isBlocked ? "Contact blocked." : "Contact unblocked.");
+        }
+
+        async function toggleArchiveChat() {
+            if (!activeContact) return;
+            const isArchived = !Boolean(activeContact.isArchived);
+            try {
+                const result = await runServer("toggleArchive", { sessionToken, contactEmail: activeContact.email, isArchived });
+                if (!result || result.status !== "success") throw new Error(result?.message || "Could not update archive status.");
+                activeContact.isArchived = isArchived;
+                document.getElementById("archiveChatBtn").innerText = isArchived ? "↩️ Unarchive chat" : "📦 Archive chat";
+                showToast(isArchived ? "Chat archived." : "Chat unarchived.");
+                loadUsers();
+            } catch (error) {
+                showToast(error.message || "Could not update archive status.", true);
+            }
+        }
+
+        async function toggleMuteChat() {
+            if (!activeContact) return;
+            const isMuted = !Boolean(activeContact.isMuted);
+            try {
+                const result = await runServer("toggleMute", { sessionToken, contactEmail: activeContact.email, isMuted });
+                if (!result || result.status !== "success") throw new Error(result?.message || "Could not update notification settings.");
+                activeContact.isMuted = isMuted;
+                document.getElementById("muteNotificationsBtn").innerText = isMuted ? "🔔 Unmute notifications" : "🔕 Mute notifications";
+                showToast(isMuted ? "Notifications muted for this contact." : "Notifications unmuted.");
+                loadUsers();
+            } catch (error) {
+                showToast(error.message || "Could not update notification settings.", true);
+            }
         }
 
         function sendTypingSignal() {
