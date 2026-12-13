@@ -376,7 +376,7 @@
                         <button onclick="openStarredModal()" class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" title="Starred Messages">⭐</button>
                         <button onclick="toggleSoundEffects()" id="soundToggleBtn" class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" title="Toggle Sounds">🔊</button>
                         <button onclick="toggleAppearance()" class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" id="appearanceBtn">☀️</button>
-                        <button onclick="enableNotifications()" class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" id="notificationBtn">🔔</button>
+                        <button onclick="enableNotifications()" class="text-xs bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded" id="notificationBtn" title="Enable call sound and browser notifications" aria-label="Enable call alerts">🔔 Alerts</button>
                     </div>
                 </div>
                 <div class="flex justify-between items-center pt-1.5 border-t border-gray-700/50 gap-2">
@@ -432,6 +432,7 @@
                             <button onclick="exportTranscript()" class="text-left text-xs hover:bg-gray-700 px-3 py-2 rounded-lg">📥 Export chat</button>
                             <button id="reportBtn" onclick="openReportModal()" class="text-left text-xs text-amber-300 hover:bg-gray-700 px-3 py-2 rounded-lg">⚑ Report contact</button>
                             <button id="blockBtn" onclick="toggleBlockChat()" class="text-left text-xs text-rose-300 hover:bg-gray-700 px-3 py-2 rounded-lg">🚫 Block contact</button>
+                            <button id="deleteContactBtn" onclick="deleteContact()" class="text-left text-xs text-rose-400 hover:bg-gray-700 px-3 py-2 rounded-lg">🗑️ Delete contact</button>
                         </div>
                     </details>
                 </div>
@@ -661,6 +662,7 @@
         let typingActive = false;
         let typingSendTimer = null;
         let activeCallId = null;
+        let activeCallNotification = null;
 
         let soundEnabled = true;
         let audioCtx = null;
@@ -738,15 +740,25 @@
                 const Ctx = window.AudioContext || window.webkitAudioContext;
                 if (Ctx) audioCtx = new Ctx();
             }
-            if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
             return audioCtx;
         }
 
-        function toggleSoundEffects() {
+        async function toggleSoundEffects() {
             soundEnabled = !soundEnabled;
             document.getElementById("soundToggleBtn").innerText = soundEnabled ? "🔊" : "🔇";
             if (!soundEnabled) stopRingtone();
-            showToast(soundEnabled ? "Sounds enabled." : "Sounds muted.");
+            if (!soundEnabled) return showToast("Sounds muted.");
+
+            const ctx = getAudioContext();
+            if (!ctx) return showToast("This browser does not support sound alerts.", true);
+            try {
+                await ctx.resume();
+                playMessageChime();
+                showToast("Sounds enabled.");
+            } catch (error) {
+                console.warn("Could not enable call sounds:", error);
+                showToast("Could not enable sounds. Check your browser audio settings.", true);
+            }
         }
 
         function playMessageChime() {
@@ -796,6 +808,10 @@
             if (ringtoneInterval) {
                 clearInterval(ringtoneInterval);
                 ringtoneInterval = null;
+            }
+            if (activeCallNotification) {
+                activeCallNotification.close();
+                activeCallNotification = null;
             }
         }
 
@@ -1369,13 +1385,14 @@
                         document.getElementById("incomingCallModal").classList.remove("hidden"); startRingtone();
                         if (document.hidden && "Notification" in window && Notification.permission === "granted") {
                             try {
-                                const notification = new Notification("Incoming Chat-E call", {
+                                activeCallNotification = new Notification("Incoming Chat-E call", {
                                     body: (res.callerEmail || "Someone") + " is calling.",
                                     tag: "chat-e-call-" + res.callId,
                                     requireInteraction: true
                                 });
-                                notification.onclick = () => { window.focus(); notification.close(); };
+                                activeCallNotification.onclick = () => { window.focus(); };
                             } catch (error) {
+                                activeCallNotification = null;
                                 console.warn("Could not display incoming-call notification:", error);
                             }
                         }
@@ -1692,6 +1709,7 @@
             document.getElementById("pinBtn").classList.toggle("hidden", isGroup);
             document.getElementById("archiveChatBtn").classList.toggle("hidden", isGroup);
             document.getElementById("muteNotificationsBtn").classList.toggle("hidden", isGroup);
+            document.getElementById("deleteContactBtn").classList.toggle("hidden", isGroup);
             document.getElementById("reportBtn").classList.toggle("hidden", isGroup);
             document.getElementById("blockBtn").classList.toggle("hidden", isGroup);
             document.getElementById("pollOpenBtn").classList.toggle("hidden", isGroup);
@@ -2271,6 +2289,34 @@
             showToast(activeContact.isBlocked ? "Contact blocked." : "Contact unblocked.");
         }
 
+        async function deleteContact() {
+            if (!activeContact || !currentUser || !sessionToken) return;
+            const contact = activeContact;
+            const contactName = contact.effectiveName || contact.email;
+            if (!window.confirm("Remove " + contactName + " from your contacts? Their account and existing messages will not be deleted.")) return;
+
+            try {
+                const result = await runServer("deleteContact", { sessionToken, contactEmail: contact.email });
+                if (!result || result.status !== "success") {
+                    throw new Error((result && result.message) || "Could not delete this contact.");
+                }
+
+                activeContact = null;
+                allMessages = [];
+                lastRenderedConversationKey = "";
+                document.getElementById("chatHeader").classList.add("hidden");
+                document.getElementById("msgSearchContainer").classList.add("hidden");
+                document.getElementById("chatInputArea").classList.add("hidden");
+                document.getElementById("typingIndicator").classList.add("hidden");
+                document.getElementById("chatMessages").innerHTML = "<div class=\"m-auto text-gray-400 bg-gray-900/75 px-4 py-2 rounded-full text-sm\">Select a chat to start messaging.</div>";
+                if (window.matchMedia("(max-width: 767px)").matches) showMobileSidebar();
+                await loadUsers();
+                showToast("Contact removed. Existing messages were kept.");
+            } catch (error) {
+                showToast(error.message || "Could not delete this contact.", true);
+            }
+        }
+
         async function toggleArchiveChat() {
             if (!activeContact) return;
             const isArchived = !Boolean(activeContact.isArchived);
@@ -2366,9 +2412,38 @@
         }
 
         async function enableNotifications() {
-            if (!("Notification" in window)) return showToast("This browser does not support notifications.", true);
-            const permission = await Notification.requestPermission();
-            showToast(permission === "granted" ? "Notifications enabled while Chat-E is open." : "Notifications were not enabled.");
+            const ctx = getAudioContext();
+            let audioError = null;
+            let permissionError = null;
+            let permission = "unsupported";
+            soundEnabled = true;
+            document.getElementById("soundToggleBtn").innerText = "🔊";
+
+            const resumeAudio = ctx
+                ? ctx.resume().catch(error => { audioError = error; })
+                : Promise.resolve();
+            const requestPermission = "Notification" in window
+                ? (Notification.permission === "default"
+                    ? Notification.requestPermission().catch(error => { permissionError = error; return "denied"; })
+                    : Promise.resolve(Notification.permission))
+                : Promise.resolve("unsupported");
+            permission = await requestPermission;
+            await resumeAudio;
+
+            const audioReady = !!ctx && ctx.state === "running";
+            if (audioReady) playMessageChime();
+            if (audioError) console.warn("Could not unlock call alert audio:", audioError);
+            if (permissionError) console.warn("Could not request notification permission:", permissionError);
+
+            if (audioReady && permission === "granted") {
+                showToast("Call sound and browser notifications enabled. Keep Chat-E open to receive calls.");
+            } else if (audioReady) {
+                showToast("Call sounds enabled. The in-app call popup will still appear while Chat-E is open.");
+            } else if (permission === "granted") {
+                showToast("Browser call notifications enabled. Keep Chat-E open to receive calls.");
+            } else {
+                showToast("Call popups work while Chat-E is open. Allow browser notifications and enable sound for alerts in the background.", true);
+            }
         }
 
         async function heartbeat() {

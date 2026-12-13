@@ -356,12 +356,13 @@ Deno.serve(async (req: Request) => {
       case 'getRegisteredUsers': {
         const { data: people, error } = await admin.from('profiles').select('id,email,display_name,avatar_url,bio,last_active').neq('id', userId).order('display_name');
         if (error) throw error;
-        const { data: contacts } = await admin.from('contacts').select('*').eq('owner_id', userId);
+        const { data: contacts, error: contactsError } = await admin.from('contacts').select('*').eq('owner_id', userId);
+        if (contactsError) throw contactsError;
         const { data: unread } = await admin.from('messages').select('sender_id').eq('recipient_id', userId).eq('is_read', false).eq('is_deleted', false);
         const contactMap = new Map((contacts || []).map((c: AnyRow) => [c.contact_id, c]));
         const counts = new Map<string, number>();
         (unread || []).forEach((m: AnyRow) => counts.set(m.sender_id, (counts.get(m.sender_id) || 0) + 1));
-        const result = (people || []).map((p: AnyRow) => {
+        const result = (people || []).filter((p: AnyRow) => !contactMap.get(p.id)?.is_deleted).map((p: AnyRow) => {
           const c = contactMap.get(p.id) || {};
           return { email: p.email, displayName: p.display_name, avatarUrl: p.avatar_url || '', bio: p.bio || 'Available', nickname: c.nickname || '', effectiveName: c.nickname || p.display_name, isPinned: !!c.is_pinned, isBlocked: !!c.is_blocked, isArchived: !!c.is_archived, isMuted: !!c.is_muted, folder: c.folder || 'General', unreadCount: counts.get(p.id) || 0, lastActive: p.last_active, isOnline: !!p.last_active && Date.now() - new Date(p.last_active).getTime() < 120000 };
         });
@@ -372,7 +373,17 @@ Deno.serve(async (req: Request) => {
         if (!targetEmail || targetEmail === email) return fail('Enter another registered Chat-E email address.');
         const targetId = await getUserIdByEmail(admin, targetEmail);
         if (!targetId) return fail('That email does not have a Chat-E account yet.');
-        const { error } = await admin.from('contacts').upsert({ owner_id: userId, contact_id: targetId, nickname: String(payload.targetName || '').slice(0,60), updated_at: new Date().toISOString() }, { onConflict: 'owner_id,contact_id' });
+        const { error } = await admin.from('contacts').upsert({ owner_id: userId, contact_id: targetId, nickname: String(payload.targetName || '').slice(0,60), is_deleted: false, updated_at: new Date().toISOString() }, { onConflict: 'owner_id,contact_id' });
+        if (error) throw error;
+        return json({ status: 'success' });
+      }
+      case 'deleteContact': {
+        const contactEmail = String(payload.contactEmail || '').trim().toLowerCase();
+        const targetId = await getUserIdByEmail(admin, contactEmail);
+        if (!targetId || targetId === userId) return fail('Contact not found.');
+        const { error } = await admin.from('contacts').upsert({
+          owner_id: userId, contact_id: targetId, is_deleted: true, updated_at: new Date().toISOString(),
+        }, { onConflict: 'owner_id,contact_id' });
         if (error) throw error;
         return json({ status: 'success' });
       }
