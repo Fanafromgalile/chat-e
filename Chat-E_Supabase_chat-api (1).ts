@@ -774,10 +774,34 @@ Deno.serve(async (req: Request) => {
         return fail(`Unsupported Chat-E operation: ${functionName}`);
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (message === 'MFA_REQUIRED_EMAIL') return fail('Complete email verification to continue.', 403);
-    if (message === 'MFA_REQUIRED_AUTHENTICATOR') return fail('Complete Google Authenticator verification to continue.', 403);
-    console.error('chat-api error:', message);
-    return fail(message || 'Unexpected server error.', 500);
+    // Log the complete error in Supabase Edge Function Logs for diagnosis.
+    // Do not send raw database/provider details to the browser.
+    console.error('CHAT-E FULL BACKEND ERROR:', error);
+
+    const errorObject = error && typeof error === 'object'
+      ? error as Record<string, unknown>
+      : null;
+
+    const message = error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : String(
+            errorObject?.message ||
+            errorObject?.details ||
+            errorObject?.hint ||
+            'Unexpected server error.'
+          );
+
+    if (message === 'MFA_REQUIRED_EMAIL') {
+      return fail('Complete email verification to continue.', 403);
+    }
+
+    if (message === 'MFA_REQUIRED_AUTHENTICATOR') {
+      return fail('Complete Google Authenticator verification to continue.', 403);
+    }
+
+    console.error('CHAT-E ERROR MESSAGE:', message);
+    return fail('Chat-E encountered a server error. Check the chat-api function logs.', 500);
   }
 });
