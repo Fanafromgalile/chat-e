@@ -35,10 +35,27 @@ async function invokeChatEdge(functionName, args = [], allowAnonymous = false) {
     method: 'POST', headers, body: JSON.stringify({ functionName, args })
   });
   const payload = await response.json().catch(() => null);
-  if (!payload) throw new Error(`Supabase returned an invalid response (HTTP ${response.status}).`);
-  if (!response.ok || payload.status === 'error') throw new Error(payload.message || `Chat-E backend failed (HTTP ${response.status}).`);
-  return payload;
+
+if (!response.ok || payload?.status === 'error') {
+  console.error('Chat-E HTTP status:', response.status);
+  console.error('Chat-E backend response:', payload);
+
+  const details = payload?.message
+    ? (typeof payload.message === 'string'
+        ? payload.message
+        : JSON.stringify(payload.message))
+    : JSON.stringify(payload);
+
+  throw new Error(
+    `Chat-E backend failed (HTTP ${response.status}): ${details}`
+  );
 }
+
+if (!payload) {
+  throw new Error(`Supabase returned an invalid response (HTTP ${response.status}).`);
+}
+
+return payload;}
 
 async function getChatEProfile() {
   return invokeChatEdge('getCurrentUser', []);
