@@ -29,6 +29,14 @@ function toIsoOrNull(value: unknown): string | null {
   const d = new Date(String(value));
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
+function parseScheduledFor(value: unknown): { iso: string | null; error: string | null } {
+  if (value === null || value === undefined || value === '') return { iso: null, error: null };
+  const iso = toIsoOrNull(value);
+  if (!iso || new Date(iso).getTime() <= Date.now()) {
+    return { iso: null, error: 'Choose a valid future date and time.' };
+  }
+  return { iso, error: null };
+}
 function bool(value: unknown): boolean { return value === true || value === 'TRUE' || value === 'true' || value === 1; }
 function safeJson(value: unknown, fallback: unknown = null): any {
   if (value === null || value === undefined || value === '') return fallback;
@@ -155,7 +163,7 @@ async function groupMessageRows(admin: SupabaseClient, rows: AnyRow[]) {
   const byId = new Map((profiles || []).map((p: AnyRow) => [p.id, p.email]));
   return Promise.all(rows.map(async r => ({
     messageId: r.id, groupId: r.group_id, senderEmail: byId.get(r.sender_id) || '', text: r.text,
-    mediaUrl: await resolveMedia(admin, r.media_url || '', r.sender_id), timestamp: r.sent_at,
+    mediaUrl: await resolveMedia(admin, r.media_url || '', r.sender_id), timestamp: r.sent_at, scheduledFor: r.scheduled_for || '',
     replyTo: r.reply_to || '', reaction: r.reaction || '', isDeleted: r.is_deleted,
     isEdited: r.is_edited, isPinned: r.is_pinned,
   })));
@@ -358,10 +366,15 @@ Deno.serve(async (req: Request) => {
         if (error) throw error;
         const { data: contacts, error: contactsError } = await admin.from('contacts').select('*').eq('owner_id', userId);
         if (contactsError) throw contactsError;
-        const { data: unread } = await admin.from('messages').select('sender_id').eq('recipient_id', userId).eq('is_read', false).eq('is_deleted', false);
+        const { data: unread, error: unreadError } = await admin.from('messages').select('sender_id,scheduled_for').eq('recipient_id', userId).eq('is_read', false).eq('is_deleted', false).eq('scheduled_cancelled', false);
+        if (unreadError) throw unreadError;
         const contactMap = new Map((contacts || []).map((c: AnyRow) => [c.contact_id, c]));
         const counts = new Map<string, number>();
-        (unread || []).forEach((m: AnyRow) => counts.set(m.sender_id, (counts.get(m.sender_id) || 0) + 1));
+        (unread || []).forEach((m: AnyRow) => {
+          if (!m.scheduled_for || new Date(m.scheduled_for).getTime() <= Date.now()) {
+            counts.set(m.sender_id, (counts.get(m.sender_id) || 0) + 1);
+          }
+        });
         const result = (people || []).filter((p: AnyRow) => !contactMap.get(p.id)?.is_deleted).map((p: AnyRow) => {
           const c = contactMap.get(p.id) || {};
           return { email: p.email, displayName: p.display_name, avatarUrl: p.avatar_url || '', bio: p.bio || 'Available', nickname: c.nickname || '', effectiveName: c.nickname || p.display_name, isPinned: !!c.is_pinned, isBlocked: !!c.is_blocked, isArchived: !!c.is_archived, isMuted: !!c.is_muted, folder: c.folder || 'General', unreadCount: counts.get(p.id) || 0, lastActive: p.last_active, isOnline: !!p.last_active && Date.now() - new Date(p.last_active).getTime() < 120000 };
@@ -412,10 +425,13 @@ Deno.serve(async (req: Request) => {
         if (!recipientId || recipientId === userId) return fail('Recipient must be another registered user.');
         const { data: block } = await admin.from('contacts').select('id').eq('owner_id', recipientId).eq('contact_id', userId).eq('is_blocked', true).maybeSingle();
         if (block) return fail('This user has blocked you.');
+        const schedule = parseScheduledFor(payload.scheduledFor);
+        if (schedule.error) return fail(schedule.error);
         const { data, error } = await admin.from('messages').insert({
           sender_id: userId, recipient_id: recipientId, text: String(payload.text || '').slice(0,5000),
           media_url: String(payload.mediaUrl || ''), poll_data: safeJson(payload.pollData, null),
-          scheduled_for: toIsoOrNull(payload.scheduledFor), expires_at: toIsoOrNull(payload.expiresAt),
+          scheduled_for: schedule.iso, expires_at: toIsoOrNull(payload.expiresAt),
+          ...(schedule.iso ? { sent_at: schedule.iso } : {}),
           reply_to: payload.replyTo || null, forwarded_from: String(payload.forwardedFrom || ''),
         }).select('id,sent_at').single();
         if (error) throw error;
@@ -429,16 +445,25 @@ Deno.serve(async (req: Request) => {
         const limit = Math.min(Math.max(Number(args[3]) || 40, 10), 100);
         const before = toIsoOrNull(args[4]);
         const pairFilter = `and(sender_id.eq.${userId},recipient_id.eq.${partnerId}),and(sender_id.eq.${partnerId},recipient_id.eq.${userId})`;
-        let query = admin.from('messages').select('*').or(pairFilter).order('sent_at', { ascending: false }).limit(limit + 1);
-        if (before) query = query.lt('sent_at', before);
-        const { data: fetchedRows, error } = await query;
-        if (error) throw error;
-        const rows = (fetchedRows || []).filter((r: AnyRow) => !r.expires_at || new Date(r.expires_at).getTime() > Date.now());
+        let outgoingQuery = admin.from('messages').select('*').eq('sender_id', userId).eq('recipient_id', partnerId).eq('scheduled_cancelled', false).order('sent_at', { ascending: false }).limit(limit + 1);
+        let incomingQuery = admin.from('messages').select('*').eq('sender_id', partnerId).eq('recipient_id', userId).eq('scheduled_cancelled', false).or(`scheduled_for.is.null,scheduled_for.lte.${new Date().toISOString()}`).order('sent_at', { ascending: false }).limit(limit + 1);
+        if (before) {
+          outgoingQuery = outgoingQuery.lt('sent_at', before);
+          incomingQuery = incomingQuery.lt('sent_at', before);
+        }
+        const [outgoingResult, incomingResult] = await Promise.all([outgoingQuery, incomingQuery]);
+        if (outgoingResult.error) throw outgoingResult.error;
+        if (incomingResult.error) throw incomingResult.error;
+        const fetchedRows = [...(outgoingResult.data || []), ...(incomingResult.data || [])]
+          .sort((a: AnyRow, b: AnyRow) => new Date(b.sent_at).getTime() - new Date(a.sent_at).getTime());
+        const now = Date.now();
+        const rows = fetchedRows.filter((r: AnyRow) => !r.expires_at || new Date(r.expires_at).getTime() > now);
         const messages = rows.slice(0, limit);
         const hasMore = rows.length > limit;
         const { data: syncRow, error: syncError } = await admin.from('messages').select('updated_at').or(pairFilter).order('updated_at', { ascending: false }).limit(1).maybeSingle();
         if (syncError) throw syncError;
-        const lastSync = String(new Date(syncRow?.updated_at || messages[0]?.sent_at || new Date().toISOString()).getTime());
+        const visibleScheduledIds = fetchedRows.filter((r: AnyRow) => r.scheduled_for && new Date(r.scheduled_for).getTime() <= now && !r.is_deleted).map((r: AnyRow) => r.id).sort().join(',');
+        const lastSync = `${new Date(syncRow?.updated_at || messages[0]?.sent_at || new Date().toISOString()).getTime()}:${visibleScheduledIds}`;
         if (!before && clientSync && clientSync === lastSync) return json({ status: 'unchanged', lastSync });
         const mapped = await directMessageRows(admin, messages.reverse());
         const pinnedMessage = mapped.slice().reverse().find((m: AnyRow) => m.isPinned && !m.isDeleted) || null;
@@ -449,7 +474,7 @@ Deno.serve(async (req: Request) => {
         const otherEmail = String(payload.otherUserEmail || '').toLowerCase();
         const otherId = await getUserIdByEmail(admin, otherEmail);
         if (!otherId) return fail('Contact not found.');
-        const { error } = await admin.from('messages').update({ is_read: true, updated_at: new Date().toISOString() }).eq('sender_id', otherId).eq('recipient_id', userId).eq('is_read', false);
+        const { error } = await admin.from('messages').update({ is_read: true, updated_at: new Date().toISOString() }).eq('sender_id', otherId).eq('recipient_id', userId).eq('is_read', false).eq('scheduled_cancelled', false).or(`scheduled_for.is.null,scheduled_for.lte.${new Date().toISOString()}`);
         if (error) throw error;
         return json({ status: 'success' });
       }
@@ -474,6 +499,22 @@ Deno.serve(async (req: Request) => {
           : { is_deleted: true, text: 'This message was deleted', media_url: '', is_pinned: false };
         const { error } = await admin.from(table).update(patch).eq('id', messageId);
         if (error) throw error;
+        return json({ status: 'success' });
+      }
+      case 'cancelScheduledMessage': {
+        const messageId = String(payload.messageId || '');
+        const found = await canAccessMessage(admin, userId, messageId);
+        if (found.row.sender_id !== userId) return fail('You can only cancel your own scheduled messages.');
+        if (!found.row.scheduled_for || new Date(found.row.scheduled_for).getTime() <= Date.now()) {
+          return fail('This message is no longer scheduled and cannot be cancelled.');
+        }
+        const table = found.type === 'direct' ? 'messages' : 'group_messages';
+        const { data: cancelled, error } = await admin.from(table).update({
+          scheduled_cancelled: true, is_deleted: true, scheduled_for: null, updated_at: new Date().toISOString(),
+        }).eq('id', messageId).eq('sender_id', userId).eq('scheduled_cancelled', false).gt('scheduled_for', new Date().toISOString())
+          .select('id').maybeSingle();
+        if (error) throw error;
+        if (!cancelled) return fail('This message is no longer scheduled and cannot be cancelled.');
         return json({ status: 'success' });
       }
       case 'reactMessage': {
@@ -592,7 +633,12 @@ Deno.serve(async (req: Request) => {
         const text = String(payload.text || '').slice(0,5000);
         const mediaUrl = String(payload.mediaUrl || '');
         if (!text && !mediaUrl) return fail('Message content is required.');
-        const { data, error } = await admin.from('group_messages').insert({ group_id: groupId, sender_id: userId, text, media_url: mediaUrl, reply_to: payload.replyTo || null }).select('id,sent_at').single();
+        const schedule = parseScheduledFor(payload.scheduledFor);
+        if (schedule.error) return fail(schedule.error);
+        const { data, error } = await admin.from('group_messages').insert({
+          group_id: groupId, sender_id: userId, text, media_url: mediaUrl, reply_to: payload.replyTo || null,
+          scheduled_for: schedule.iso, ...(schedule.iso ? { sent_at: schedule.iso } : {}),
+        }).select('id,sent_at').single();
         if (error) throw error;
         return json({ status: 'success', messageId: data.id, lastSync: String(new Date(data.sent_at).getTime()) });
       }
@@ -603,7 +649,10 @@ Deno.serve(async (req: Request) => {
         const clientSync = String(args[2] || '');
         const limit = Math.min(Math.max(Number(args[3]) || 40, 10), 100);
         const before = toIsoOrNull(args[4]);
-        let q = admin.from('group_messages').select('*').eq('group_id', groupId).order('sent_at', { ascending: false }).limit(limit + 1);
+        const now = Date.now();
+        let q = admin.from('group_messages').select('*').eq('group_id', groupId).eq('scheduled_cancelled', false)
+          .or(`sender_id.eq.${userId},scheduled_for.is.null,scheduled_for.lte.${new Date(now).toISOString()}`)
+          .order('sent_at', { ascending: false }).limit(limit + 1);
         if (before) q = q.lt('sent_at', before);
         const { data: rows, error } = await q;
         if (error) throw error;
@@ -611,7 +660,8 @@ Deno.serve(async (req: Request) => {
         const hasMore = (rows || []).length > limit;
         const { data: syncRow, error: syncError } = await admin.from('group_messages').select('updated_at').eq('group_id', groupId).order('updated_at', { ascending: false }).limit(1).maybeSingle();
         if (syncError) throw syncError;
-        const lastSync = String(new Date(syncRow?.updated_at || selected[0]?.sent_at || new Date().toISOString()).getTime());
+        const visibleScheduledIds = (rows || []).filter((r: AnyRow) => r.scheduled_for && new Date(r.scheduled_for).getTime() <= now && !r.is_deleted).map((r: AnyRow) => r.id).sort().join(',');
+        const lastSync = `${new Date(syncRow?.updated_at || selected[0]?.sent_at || new Date().toISOString()).getTime()}:${visibleScheduledIds}`;
         if (!before && clientSync && clientSync === lastSync) return json({ status: 'unchanged', lastSync });
         const mapped = await groupMessageRows(admin, selected.reverse());
         const pinnedMessage = mapped.slice().reverse().find((m: AnyRow) => m.isPinned && !m.isDeleted) || null;
@@ -768,7 +818,7 @@ Deno.serve(async (req: Request) => {
         }
         const lines = ['=== CHAT-E TRANSCRIPT EXPORT ===',''];
         for (const r of rows) {
-          if (r.is_deleted) continue;
+          if (r.is_deleted || (r.scheduled_for && new Date(r.scheduled_for).getTime() > Date.now() && r.sender_id !== userId)) continue;
           const whoId = r.sender_id;
           const { data: senderProfile } = await admin.from('profiles').select('email').eq('id',whoId).maybeSingle();
           lines.push(`[${r.sent_at}] ${senderProfile?.email || 'Unknown'}: ${r.text || ''}`);
