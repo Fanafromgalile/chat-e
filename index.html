@@ -634,6 +634,7 @@
 
     <script>
         let currentUser = null;
+        let accountSessionGeneration = 0;
         let activeContact = null;
         let activeGroup = null;
         let activeReplyToId = "";
@@ -1158,7 +1159,83 @@
             });
         }
 
+        function resetAccountWorkspace() {
+            accountSessionGeneration++;
+            clearInterval(pollingInterval);
+            clearInterval(callCheckInterval);
+            clearInterval(heartbeatInterval);
+            clearInterval(profileRefreshInterval);
+            clearTimeout(typingSendTimer);
+            clearTimeout(voiceRecordingTimer);
+            endCall(false);
+
+            if (mediaRecorder) {
+                mediaRecorder.onstop = null;
+                if (mediaRecorder.state !== "inactive") mediaRecorder.stop();
+                if (mediaRecorder.stream) mediaRecorder.stream.getTracks().forEach(track => track.stop());
+            }
+            mediaRecorder = null;
+            recordedAudioChunks = [];
+
+            pollingInterval = null;
+            callCheckInterval = null;
+            heartbeatInterval = null;
+            profileRefreshInterval = null;
+            typingSendTimer = null;
+            voiceRecordingTimer = null;
+            allUsers = [];
+            allGroups = [];
+            allMessages = [];
+            activeContact = null;
+            activeGroup = null;
+            activeReplyToId = "";
+            lastSyncToken = "";
+            lastUnreadTotal = null;
+            lastRenderedConversationKey = "";
+            currentPinnedMessage = null;
+            hasMoreMessages = false;
+            pendingProfileAvatarBase64 = null;
+            isFetchingConversation = false;
+            isLoadingUsers = false;
+            isCheckingCalls = false;
+            isMarkingConversationRead = false;
+            typingActive = false;
+            showArchivedContacts = false;
+
+            cancelReply();
+            renderChatWallpaper("wp-default");
+            document.getElementById("userList").innerHTML = "";
+            document.getElementById("chatMessages").innerHTML = "<div class=\"m-auto text-gray-400 bg-gray-900/75 px-4 py-2 rounded-full text-sm\">Select a chat to start messaging.</div>";
+            document.getElementById("chatHeader").classList.add("hidden");
+            document.getElementById("msgSearchContainer").classList.add("hidden");
+            document.getElementById("chatInputArea").classList.add("hidden");
+            document.getElementById("typingIndicator").classList.add("hidden");
+            document.getElementById("pinnedMessageBanner").classList.add("hidden");
+            document.getElementById("activeChatName").innerText = "";
+            document.getElementById("activeChatBio").innerText = "";
+            document.getElementById("activeChatAvatarContainer").innerHTML = "";
+            document.getElementById("currentUserDisplay").innerText = "";
+            document.getElementById("currentUserBio").innerText = "";
+            document.getElementById("currentUserAvatarContainer").innerHTML = "";
+            document.getElementById("adminBtn").classList.add("hidden");
+            document.getElementById("contactSearch").value = "";
+            document.getElementById("msgSearchInput").value = "";
+            document.getElementById("messageInput").value = "";
+            document.getElementById("actionModalBody").innerHTML = "";
+            document.getElementById("galleryGrid").innerHTML = "";
+            document.getElementById("replyBannerText").innerText = "";
+            document.getElementById("toggleArchivedContactsBtn").innerText = "📦 Archived";
+            setChatHeaderControls(false);
+            document.querySelectorAll("details[open]").forEach(details => { details.open = false; });
+            ["callModal", "incomingCallModal", "otpModal", "authenticatorModal", "addUserModal", "createGroupModal", "wallpaperModal", "actionModal", "pollModal", "galleryDrawer"].forEach(id => {
+                const element = document.getElementById(id);
+                if (element) element.classList.add("hidden");
+            });
+            showMobileSidebar();
+        }
+
         async function enterApp(user, token) {
+            resetAccountWorkspace();
             currentUser = user;
             sessionToken = token;
             const selectedAuthTheme = authThemeSelectionMade;
@@ -1192,24 +1269,29 @@
         }
 
         async function logout() {
-            if (sessionToken) runServer("logoutUser", { sessionToken }).catch(() => {});
+            const logoutTask = sessionToken ? runServer("logoutUser", { sessionToken }) : Promise.resolve();
             try { localStorage.removeItem("echat_session_token"); } catch (e) {}
-            clearInterval(pollingInterval);
-            clearInterval(callCheckInterval);
-            clearInterval(heartbeatInterval);
-            clearInterval(profileRefreshInterval);
-            profileRefreshInterval = null;
-            stopRingtone();
+            resetAccountWorkspace();
             currentUser = null;
             sessionToken = "";
-            activeContact = null;
-            activeGroup = null;
             document.getElementById("appScreen").style.display = "none";
             document.getElementById("appScreen").classList.add("hidden");
             document.getElementById("loginScreen").style.display = "flex";
             document.getElementById("loginScreen").classList.remove("hidden");
             switchAuthMode("login");
-            showToast("Signed out.");
+            const authBtn = document.getElementById("authBtn");
+            authBtn.disabled = true;
+            authBtn.innerText = "Signing out...";
+            let logoutFailed = false;
+            try {
+                await logoutTask;
+            } catch (error) {
+                console.warn("Could not complete Chat-E sign-out:", error);
+                logoutFailed = true;
+            } finally {
+                resetAuthButtonText();
+            }
+            showToast(logoutFailed ? "Signed out locally, but server sign-out did not complete." : "Signed out.", logoutFailed);
         }
 
         async function handleAuth() {
@@ -1606,9 +1688,11 @@
 
         async function loadUsers() {
             if (!currentUser || !sessionToken || isLoadingUsers) return;
+            const requestGeneration = accountSessionGeneration;
             isLoadingUsers = true;
             try {
                 const data = await runServer("getRegisteredUsers", sessionToken);
+                if (requestGeneration !== accountSessionGeneration || !currentUser || !sessionToken) return;
                 if (data.status === "success") {
                     let combined = data.users;
                     const unreadTotal = combined.reduce((sum, u) => sum + (u.isMuted ? 0 : Number(u.unreadCount || 0)), 0);
@@ -1621,6 +1705,7 @@
                     lastUnreadTotal = unreadTotal;
 
                     const groupData = await runServer("getGroupsForUser", sessionToken);
+                    if (requestGeneration !== accountSessionGeneration || !currentUser || !sessionToken) return;
                     allGroups = groupData && groupData.status === "success" ? groupData.groups : [];
                     combined = combined.concat(allGroups.map(g => ({
                         ...g,
@@ -1830,11 +1915,16 @@
 
         async function loadOlderMessages() {
             if (!allMessages.length || (!activeContact && !activeGroup)) return;
+            const requestGeneration = accountSessionGeneration;
+            const requestedTargetId = activeGroup ? activeGroup.groupId : activeContact.email;
             const oldestTs = allMessages[0].timestamp;
             const data = activeGroup
                 ? await runServer("getGroupConversation", sessionToken, activeGroup.groupId, "", 40, oldestTs)
                 : await runServer("getConversation", sessionToken, activeContact.email, "", 40, oldestTs);
 
+            if (requestGeneration !== accountSessionGeneration || !currentUser || !sessionToken) return;
+            const currentTargetId = activeGroup ? activeGroup.groupId : (activeContact ? activeContact.email : null);
+            if (currentTargetId !== requestedTargetId) return;
             if (data && data.status === "success" && data.messages.length) {
                 hasMoreMessages = Boolean(data.hasMore);
                 allMessages = data.messages.concat(allMessages);
@@ -1848,6 +1938,7 @@
         async function loadConversation(forceFull = false) {
             if (!currentUser || !sessionToken || (!activeContact && !activeGroup)) return;
             if (isFetchingConversation && !forceFull) return;
+            const requestGeneration = accountSessionGeneration;
             const requestedTargetId = activeGroup ? activeGroup.groupId : activeContact.email;
             isFetchingConversation = true;
             try {
@@ -1856,6 +1947,7 @@
                     ? await runServer("getGroupConversation", sessionToken, activeGroup.groupId, syncParam, 40)
                     : await runServer("getConversation", sessionToken, requestedTargetId, syncParam, 40);
 
+                if (requestGeneration !== accountSessionGeneration || !currentUser || !sessionToken) return;
                 const currentTargetId = activeGroup ? activeGroup.groupId : (activeContact ? activeContact.email : null);
                 if (currentTargetId !== requestedTargetId) return;
                 if (data && data.status === "unchanged") return;

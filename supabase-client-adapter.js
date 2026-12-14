@@ -9,8 +9,14 @@ function initChatESupabase() {
   if (!cfg.url || cfg.url.includes('YOUR_PROJECT_REF') || !cfg.publishableKey || cfg.publishableKey.includes('YOUR_SUPABASE')) {
     throw new Error('Add your Supabase Project URL and publishable key to supabase-config.js first.');
   }
+  try {
+    window.localStorage.removeItem('chat-e-supabase-auth');
+    window.localStorage.removeItem('echat_session_token');
+  } catch (error) {
+    console.warn('Could not clear a previously saved Chat-E session:', error);
+  }
   chatESupabase = window.supabase.createClient(cfg.url, cfg.publishableKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'chat-e-supabase-auth' }
+    auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'chat-e-supabase-auth' }
   });
   return chatESupabase;
 }
